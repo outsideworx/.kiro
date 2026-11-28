@@ -15,11 +15,11 @@ Steps 1 (Authelia) and 5's admin controller are only needed if the client will h
 
 | System | What to create |
 |--------|----------------|
-| Authelia | User entry in `authelia-users.yaml` + `authelia-test-users.yaml` |
+| Authelia | User entry in `authelia-users.yaml.tpl` + `authelia-test-users.yaml`, user in the `deploy.sh` users loop |
 | application.yaml | Client entry under `app.clients` |
 | compose.yaml (services) | `APP_CLIENTS_<NAME>_TOKEN` environment variable |
 | compose.yaml (sites) | `TOKEN` environment variable on the site service |
-| .env (services + sites) | Token values |
+| .env (services + sites) | Token values; services also `AUTHELIA_USER_<USER>_PASSWORD` |
 | ntfy | User account (prod only, via CLI) |
 | Spring Boot | Entity, Repository, Converter, ApiController, Controller (ModelVisitor) |
 | Thymeleaf | Admin template (delegate to `admin-portal` skill) |
@@ -29,7 +29,20 @@ Steps 1 (Authelia) and 5's admin controller are only needed if the client will h
 
 ### 1. Authelia Users
 
-Add entry to both `authelia-users.yaml` (prod) and `authelia-test-users.yaml` (test):
+Prod users live in the template `authelia-users.yaml.tpl`; `deploy.sh` hashes each password from `.env` and renders `authelia-users.yaml` at deploy time (see `services-deployment.md`, "Authelia Templates"). Test users are a plain file, `authelia-test-users.yaml`.
+
+Prod — add to `authelia-users.yaml.tpl`:
+
+```yaml
+  info@<domain>:
+    displayname: <DISPLAY_NAME>
+    email: info@<domain>
+    password: "${AUTHELIA_USER_<USER>_HASH}"
+```
+
+Then in `services/deploy.sh` add `<USER>` to the `for user in ...` loop, `${AUTHELIA_USER_<USER>_HASH}` to that `envsubst` variable list, and `AUTHELIA_USER_<USER>_PASSWORD` to the `HASH_AUTHELIA_USERS` `hash_template` arguments (all alphabetical). Put the plaintext `AUTHELIA_USER_<USER>_PASSWORD=<password>` in services `.env` (and the `ENV` GitHub secret used by `deploy.yaml`). Never commit a hash or password into the template.
+
+Test — add to `authelia-test-users.yaml` with the shared test hash:
 
 ```yaml
   info@<domain>:
@@ -39,7 +52,6 @@ Add entry to both `authelia-users.yaml` (prod) and `authelia-test-users.yaml` (t
 ```
 
 - The email domain determines which portal view the user sees (see `auth.md`, "Portal Routing Logic")
-- Generate prod hash: `docker run --rm authelia/authelia authelia crypto hash generate argon2 --password '<password>'`
 - Test users all share the same hash (password: `test`): `$argon2id$v=19$m=65536,t=3,p=4$vSWXSYTyISnsOUqnNw6PQA$FvOvwV2ASM4Ii5ax2pt+lMAY+01DpZEtX+50IjPFhBw`
 
 ### 2. Application Config

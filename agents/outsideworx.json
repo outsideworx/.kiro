@@ -1,17 +1,33 @@
 {
   "name": "Outside Worx",
   "description": "Manages the outsideworx services and sites infrastructure",
-  "prompt": "file://.kiro/prompts/outsideworx.md",
+  "prompt": "file://../prompts/outsideworx.md",
   "includeMcpJson": true,
   "tools": [
     "*"
   ],
-  "allowedTools": [
-    "@builtin",
-    "@github"
-  ],
   "resources": [
     "file://.kiro/prompts/outsideworx/**/*.md",
     "file://**/AGENTS.md"
-  ]
+  ],
+  "permissions": {
+    "rules": [
+      {
+        "capability": "builtin",
+        "effect": "allow"
+      },
+      {
+        "capability": "mcp",
+        "match": [
+          "*/*"
+        ],
+        "effect": "allow"
+      }
+    ]
+  },
+  "kiroUpgrade": {
+    "revision": 2,
+    "fingerprint": "sha256:30a69eebe42ca21eb6b3ed7ed781c1e9b160c7f253070e932d2f1d6926ade577",
+    "source": "sha256:fa4ebbe6f90dc72b0df298e5d9b43e49b667ec91e2dc63d47e7a5457b9ac24aa"
+  }
 }

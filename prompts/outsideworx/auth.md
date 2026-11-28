@@ -25,10 +25,10 @@ flowchart LR
 
 ## Authelia (OIDC Provider)
 
-- Image: `authelia/authelia`
+- Image: `authelia/authelia:4.37`
 - Exposed at: `oauth.outsideworx.net`
-- Config: `authelia.yaml` (prod), `authelia-test.yaml` (test)
-- Users: `authelia-users.yaml` (prod), `authelia-test-users.yaml` (test)
+- Config: `authelia.yaml.tpl` (prod template), `authelia-test.yaml` (test)
+- Users: `authelia-users.yaml.tpl` (prod template), `authelia-test-users.yaml` (test)
 - Access policy: `one_factor` (password only, no 2FA)
 - Password reset: disabled
 - Consent mode: `implicit` (no consent screen)
@@ -42,6 +42,10 @@ flowchart LR
 | `grafana` | `https://grafana.outsideworx.net/login/generic_oauth` | Grafana |
 | `services` | `https://services.outsideworx.net/login/oauth2/code/authelia` | Spring Boot app |
 | `wg-easy` | `https://vpn.outsideworx.net/api/auth/oidc/callback`, `https://vpn.outsideworx.net/api/auth/oidc/link` | wg-easy (see `wg-easy` prompt) |
+
+Each client's `secret` is the pbkdf2-sha512 digest of the plaintext the consumer sends: `GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET` (grafana), `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET` (services), `WG_OAUTH_OIDC_CLIENT_SECRET` (wg-easy). In prod no digest is committed: the templates carry `${AUTHELIA_OIDC_<CLIENT>_HASH}` / `${AUTHELIA_USER_<USER>_HASH}` placeholders that `deploy.sh` fills from `.env` at deploy time (see `services-deployment.md`, "Authelia Templates").
+
+Authelia 4.37 has no configuration template filters (`X_AUTHELIA_CONFIG_FILTERS`, `{{ secret "..." }}` arrived in 4.38). On 4.37 such an expression is taken literally as the client secret and every token exchange fails with `passwords don't match`, so the digests must be rendered into the file before deploy.
 
 ### Users
 
@@ -59,7 +63,7 @@ Example: `info@come-in-and-find-out.ch` → domain `come-in-and-find-out` → vi
 | Aspect | Prod | Test |
 |--------|------|------|
 | Domain | `outsideworx.net` | `localhost` |
-| Secrets | Environment variables | Hardcoded in YAML |
+| Secrets | Environment variables; OIDC client and user digests rendered into the templates by `deploy.sh` | Hardcoded in YAML |
 | Private key | Docker secret (`rsa_private_key`) | Inline in config |
 | Redirect URIs | `https://services.outsideworx.net/...` | `http://localhost:8080/...` |
 
@@ -169,9 +173,9 @@ Reusable predicates in `configuration/utils/FilterConditions.java`:
 
 ```
 services/
-├── authelia.yaml                # Prod Authelia config
+├── authelia.yaml.tpl            # Prod Authelia config template (rendered by deploy.sh)
 ├── authelia-test.yaml           # Test Authelia config
-├── authelia-users.yaml          # Prod user database
+├── authelia-users.yaml.tpl      # Prod user database template (rendered by deploy.sh)
 ├── authelia-test-users.yaml     # Test user database
 └── src/main/java/.../configuration/
     ├── WebSecurity.java         # SecurityFilterChain bean

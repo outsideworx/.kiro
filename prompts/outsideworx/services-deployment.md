@@ -27,10 +27,11 @@ The deployment script handles both initial setup and updates.
 ### Deployment Flow (no flag)
 
 1. Sources `.env` file
-2. Computes SHA256 hashes of config files (for Swarm config naming)
-3. Builds `utils.tar` from the `utils/` scripts (see "The `utils` Config Tarball") and hashes it
-4. `docker login ghcr.io` (user `outsideworx`, password `$DISPATCH_TOKEN`), then `docker compose pull`
-5. `docker stack deploy -c compose.yaml services --detach=false --resolve-image=always`
+2. Renders `authelia.yaml` and `authelia-users.yaml` from their templates with digests of the `.env` plaintexts (see "Authelia Templates"); both are deleted again on exit
+3. Computes SHA256 hashes of config files (for Swarm config/secret naming)
+4. Builds `utils.tar` from the `utils/` scripts (see "The `utils` Config Tarball") and hashes it
+5. `docker login ghcr.io` (user `outsideworx`, password `$DISPATCH_TOKEN`), then `docker compose pull`
+6. `docker stack deploy -c compose.yaml services --detach=false --resolve-image=always`
 
 `deploy.sh` deploys in place from the repo directory — it does **not** copy files to a separate deploy directory. Everything the stack needs is either a Swarm config (file content injected from the repo, no host path dependency) or a named volume. This matters because the Docker daemon resolves bind-mount and config `file:` paths from its own filesystem view; the `utils` scripts are shipped as a config (not a bind mount) so the sidecar does not depend on the daemon sharing the repo's host path.
 
@@ -53,7 +54,7 @@ The deployment script handles both initial setup and updates.
 | Service | Image | Exposed | Notes |
 |---------|-------|---------|-------|
 | traefik | traefik | 80, 443 (host mode) | See traefik.md |
-| authelia | authelia/authelia | via Traefik | See auth.md |
+| authelia | authelia/authelia:4.37 | via Traefik | See auth.md |
 | services | ghcr.io/outsideworx/services:latest | via Traefik | Spring Boot app |
 | postgres | postgres | internal only | Named volume `postgres` |
 | grafana | grafana/grafana | via Traefik | See monitoring.md |
@@ -73,26 +74,42 @@ Most services join the `outsideworx` external overlay network. `traefik` and `pr
 
 ```yaml
 secrets:
+  authelia:
+    file: ./authelia.yaml
+    name: authelia-${HASH_AUTHELIA}
+  authelia_users:
+    file: ./authelia-users.yaml
+    name: authelia-users-${HASH_AUTHELIA_USERS}
   rsa_private_key:
     external: true
   wg_metrics_token:
     external: true
 ```
 
-`rsa_private_key` is used only by `authelia`. `wg_metrics_token` is used only by `prometheus` (bearer auth for scraping wg-easy — see the `wg-easy` prompt).
+`authelia` and `authelia_users` are file-based secrets created by `docker stack deploy` from the files `deploy.sh` renders (mounted at `/config/configuration.yml` and `/config/users.yaml`); they are secrets rather than configs because they carry password digests. `rsa_private_key` is used only by `authelia`. `wg_metrics_token` is used only by `prometheus` (bearer auth for scraping wg-easy — see the `wg-easy` prompt).
 
 ### Configs
 
-Swarm configs inject configuration files into containers. Each config is named with a SHA256 hash suffix (e.g., `authelia-a1b2c3d4`) computed by `deploy.sh`. This forces Swarm to detect changes and recreate the config on redeploy — Swarm treats configs as immutable, so a new name means a new config.
+Swarm configs inject configuration files into containers. Each config is named with a SHA256 hash suffix (e.g., `grafana-a1b2c3d4`) computed by `deploy.sh`. This forces Swarm to detect changes and recreate the config on redeploy — Swarm treats configs as immutable, so a new name means a new config.
 
 ```yaml
 configs:
-  authelia:
-    file: ./authelia.yaml
-    name: authelia-${HASH_AUTHELIA}
+  grafana:
+    file: ./grafana.ini
+    name: grafana-${HASH_GRAFANA}
 ```
 
-Config files: `authelia.yaml`, `authelia-users.yaml`, `grafana.ini`, `logo.png`, `loki.yaml`, `ntfy.yaml`, `prometheus.yaml`, `promtail.yaml`, plus `utils.tar` (generated — see below).
+Config files: `grafana.ini`, `logo.png`, `loki.yaml`, `ntfy.yaml`, `prometheus.yaml`, `promtail.yaml`, plus `utils.tar` (generated — see below).
+
+#### Authelia Templates
+
+`authelia.yaml.tpl` and `authelia-users.yaml.tpl` are committed; the rendered `authelia.yaml` and `authelia-users.yaml` are not (gitignored, and removed by a `trap ... EXIT` after every run, so their absence after a deploy is expected). On each deploy `deploy.sh`:
+
+1. Hashes every OIDC client secret with pbkdf2 (`GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET`, `WG_OAUTH_OIDC_CLIENT_SECRET` → `AUTHELIA_OIDC_<CLIENT>_HASH`) and every user password with argon2 (`AUTHELIA_USER_<USER>_PASSWORD` → `AUTHELIA_USER_<USER>_HASH`), using a transient `authelia/authelia:4.37 authelia crypto hash generate` container
+2. Fills the placeholders with `envsubst`, restricted to an explicit variable list so other `$` text in the templates is left alone
+3. Names the secrets with `hash_template`: SHA256 of the template plus the plaintext values. The rendered files cannot be hashed directly, because each run salts the digests anew and the name would change on every deploy
+
+The digests are rendered at deploy time because Authelia 4.37 has no configuration template filters (see `auth.md`). A missing or empty variable aborts the deploy with `Error: <VAR> is not set in .env`.
 
 #### The `utils` Config Tarball
 
@@ -181,8 +198,12 @@ All variables required for the services stack:
 | `AUTHELIA_JWT_SECRET` | authelia | JWT signing secret |
 | `AUTHELIA_SESSION_SECRET` | authelia | Session encryption secret |
 | `AUTHELIA_STORAGE_ENCRYPTION_KEY` | authelia | Storage encryption key |
+| `AUTHELIA_USER_CIAFO_PASSWORD` | deploy.sh | Plaintext password of `info@come-in-and-find-out.ch`, argon2-hashed into `authelia-users.yaml` |
+| `AUTHELIA_USER_GAIAPEEPS_PASSWORD` | deploy.sh | Plaintext password of `info@gaiapeeps.com`, argon2-hashed into `authelia-users.yaml` |
+| `AUTHELIA_USER_OUTSIDEWORX_PASSWORD` | deploy.sh | Plaintext password of `info@outsideworx.net`, argon2-hashed into `authelia-users.yaml` |
+| `AUTHELIA_USER_SOUPART_PASSWORD` | deploy.sh | Plaintext password of `info@soupart.net`, argon2-hashed into `authelia-users.yaml` |
 | `DISPATCH_TOKEN` | deploy.sh | GitHub PAT; used for the `docker login ghcr.io` before `docker compose pull` (not used by running services) |
-| `GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET` | grafana | Grafana's OIDC client secret |
+| `GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET` | grafana, deploy.sh | Grafana's OIDC client secret (pbkdf2-hashed into `authelia.yaml`) |
 | `GF_SECURITY_ADMIN_PASSWORD` | grafana | Grafana admin password |
 | `GF_SECURITY_ADMIN_USER` | grafana | Grafana admin username |
 | `MAILERSEND_SDK_TOKEN` | services | MailerSend API token for email |
@@ -191,8 +212,8 @@ All variables required for the services stack:
 | `NTFY_WEB_PUSH_PUBLIC_KEY` | ntfy | Web push VAPID public key |
 | `SPRING_DATASOURCE_PASSWORD` | services, postgres, postgres-exporter | PostgreSQL password |
 | `SPRING_DATASOURCE_USERNAME` | services, postgres, postgres-exporter | PostgreSQL username (also DB name) |
-| `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET` | services | OIDC client secret for Spring Security |
-| `WG_OAUTH_OIDC_CLIENT_SECRET` | wg-easy | Authelia OIDC client secret for wg-easy (see the `wg-easy` prompt) |
+| `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET` | services, deploy.sh | OIDC client secret for Spring Security (pbkdf2-hashed into `authelia.yaml`) |
+| `WG_OAUTH_OIDC_CLIENT_SECRET` | wg-easy, deploy.sh | Authelia OIDC client secret for wg-easy (pbkdf2-hashed into `authelia.yaml`; see the `wg-easy` prompt) |
 
 ## Prod vs Test
 
@@ -200,7 +221,7 @@ All variables required for the services stack:
 |--------|----------------------------|-------------------------------------|
 | Orchestrator | Docker Swarm (`docker stack deploy`) | Docker Compose (`docker compose up`) |
 | Network | External overlays `outsideworx` + `edge` | Default compose network |
-| Secrets | Docker secrets (external) | Not used (inline in config) |
+| Secrets | Docker secrets (external, plus the file-based `authelia`/`authelia_users` rendered by `deploy.sh`) | Not used (inline in config) |
 | Placement | `constraints: node.role == manager` | Not applicable |
 | Deploy mode | Swarm services with replicas | Plain containers |
 | Volumes | Named Docker volumes + host bind mount (`/var/run/docker.sock`) | Ephemeral / local bind mounts |
@@ -223,10 +244,10 @@ services/
 │   ├── verify.yaml         # mvn verify on push
 │   ├── build.yaml          # Docker build on main
 │   └── deploy.yaml         # SSH deploy (manual)
-├── authelia.yaml           # Prod Authelia config
-├── authelia-test.yaml      # Test Authelia config
-├── authelia-users.yaml     # Prod user database
 ├── authelia-test-users.yaml # Test user database
+├── authelia-test.yaml      # Test Authelia config
+├── authelia-users.yaml.tpl # Prod user database template (rendered by deploy.sh)
+├── authelia.yaml.tpl       # Prod Authelia config template (rendered by deploy.sh)
 ├── compose.yaml            # Prod stack definition
 ├── compose-test.yaml       # Local dev stack
 ├── deploy.sh               # Deployment script
