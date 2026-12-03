@@ -15,7 +15,7 @@ Steps 1 (Authelia) and 5's admin controller are only needed if the client will h
 
 | System | What to create |
 |--------|----------------|
-| Authelia | User entry in `authelia-users.yaml.tpl` + `authelia-test-users.yaml`, user in the `deploy.sh` users loop |
+| Authelia | User entry in `authelia-users.yaml.tpl` + `authelia-test-users.yaml`, user in `AUTHELIA_USERS` (`services/.ci/authelia.sh`) |
 | application.yaml | Client entry under `app.clients` |
 | compose.yaml (services) | `APP_CLIENTS_<NAME>_TOKEN` environment variable |
 | compose.yaml (sites) | `TOKEN` environment variable on the site service |
@@ -40,7 +40,7 @@ Prod — add to `authelia-users.yaml.tpl`:
     password: "${AUTHELIA_USER_<USER>_HASH}"
 ```
 
-Then in `services/deploy.sh` add `<USER>` to the `for user in ...` loop, `${AUTHELIA_USER_<USER>_HASH}` to that `envsubst` variable list, and `AUTHELIA_USER_<USER>_PASSWORD` to the `HASH_AUTHELIA_USERS` `hash_template` arguments (all alphabetical). Put the plaintext `AUTHELIA_USER_<USER>_PASSWORD=<password>` in services `.env` (and the `ENV` GitHub secret used by `deploy.yaml`). Never commit a hash or password into the template.
+Then add `<USER>` to the `AUTHELIA_USERS` list in `services/.ci/authelia.sh` (alphabetical); the `envsubst` list and the `HASH_AUTHELIA_USERS` inputs are derived from it. Put the plaintext `AUTHELIA_USER_<USER>_PASSWORD=<password>` in services `.env` (and the `ENV` GitHub secret used by `deploy.yaml`). Never commit a hash or password into the template.
 
 Test — add to `authelia-test-users.yaml` with the shared test hash:
 

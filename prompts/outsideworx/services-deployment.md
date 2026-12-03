@@ -13,13 +13,23 @@ The services stack runs on Docker Swarm as a single-node cluster. It contains th
 
 ## deploy.sh
 
-The deployment script handles both initial setup and updates.
+The deployment script handles both initial setup and updates. `deploy.sh` itself only parses flags and dispatches; it `cd`s to its own directory and sources every `.ci/*.sh`, which only define functions and lists:
+
+| File | Contents |
+|------|----------|
+| `.ci/authelia.sh` | `AUTHELIA_OIDC_CLIENTS` (`<CLIENT>:<secret variable>`), `AUTHELIA_USERS`, `render_authelia` (see "Authelia Templates") |
+| `.ci/configs.sh` | `CONFIGS` (`<NAME>:<file>` → `HASH_<NAME>`), `hash_configs` (also builds `utils.tar`) |
+| `.ci/lib.sh` | `fail`, `hash_file`, `hash_template` |
+| `.ci/network.sh` | `setup_network` (`--network`) |
+| `.ci/remote.sh` | `run_remote` (`--host`) |
+| `.ci/secrets.sh` | `create_secrets` (`--secrets`) |
+| `.ci/stack.sh` | `deploy_stack` (ghcr login, pull, stack deploy) |
 
 ### Flags
 
 | Flag | Action |
 |------|--------|
-| `--host <user@server>` | Remote execution: copies the script to `~/` on the target via `scp` and runs it there over `ssh`. Must be the first parameter and may only be followed by `--network` (e.g. `--host user@server --network <IP>`); any other combination is rejected, since `--secrets` must run on the Swarm manager it targets and the plain deployment needs the repo's config files and `.env` |
+| `--host <user@server>` | Remote execution: copies `deploy.sh` and `.ci/` to `~/` on the target via `scp` and runs it there over `ssh`. Must be the first parameter and may only be followed by `--network` (e.g. `--host user@server --network <IP>`); any other combination is rejected, since `--secrets` must run on the Swarm manager it targets and the plain deployment needs the repo's config files and `.env` |
 | `--network` | Initializes Swarm (`docker swarm init --advertise-addr <IP>`; skipped with a warning when no IP is given), creates each missing overlay network (`edge`, `outsideworx`; existing ones are left alone, so it is safe to re-run after a prune removed one), and loads the iptables kernel modules wg-easy needs (`/etc/modules-load.d/wg-easy.conf`) |
 | `--secrets` | Generates `wg_metrics_token` (printed once — must be entered in the wg-easy admin UI) and the RSA 4096 key, stores both as Docker secrets |
 | (no flag) | Deploys/updates the stack |
@@ -156,7 +166,7 @@ Why a tarball and not one config per file: Swarm configs are single files, and t
 #### Adding a New Config
 
 1. Add the config entry to `compose.yaml` under `configs:` with `name: <name>-${HASH_<NAME>}`
-2. Add `export HASH_<NAME>=$(sha256sum <file> | cut -c1-8)` to `deploy.sh` (the file is hashed in place in the repo — there is no copy step)
+2. Add `<NAME>:<file>` to the `CONFIGS` list in `.ci/configs.sh` (alphabetical), which exports `HASH_<NAME>` (the file is hashed in place in the repo — there is no copy step)
 3. Mount it in the service via `configs:` with `source` and `target`
 
 Adding a new `utils` script needs none of the above — just drop the `.py` file into `utils/` (and import it as usual); the tarball config picks it up automatically.
@@ -239,6 +249,7 @@ All variables required for the services stack:
 
 ```
 services/
+├── .ci/                    # Functions sourced by deploy.sh (authelia, configs, lib, network, remote, secrets, stack)
 ├── .env                    # Environment variables (not committed in prod)
 ├── .github/workflows/
 │   ├── verify.yaml         # mvn verify on push
@@ -250,7 +261,7 @@ services/
 ├── authelia.yaml.tpl       # Prod Authelia config template (rendered by deploy.sh)
 ├── compose.yaml            # Prod stack definition
 ├── compose-test.yaml       # Local dev stack
-├── deploy.sh               # Deployment script
+├── deploy.sh               # Deployment entry point (flag dispatch)
 ├── Dockerfile              # Spring Boot app image
 ├── grafana.ini             # Prod Grafana config
 ├── grafana-test.ini        # Test Grafana config
