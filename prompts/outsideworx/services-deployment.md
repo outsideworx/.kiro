@@ -19,11 +19,11 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 |------|----------|
 | `.ci/authelia.sh` | `AUTHELIA_OIDC_CLIENTS` (`<CLIENT>:<secret variable>`), `AUTHELIA_USERS`, `render_authelia` (see "Authelia Templates") |
 | `.ci/configs.sh` | `CONFIGS` (`<NAME>:<file>` → `HASH_<NAME>`), `hash_configs` (also builds `utils.tar`) |
-| `.ci/lib.sh` | `fail`, `hash_file`, `hash_template` |
 | `.ci/network.sh` | `setup_network` (`--network`) |
 | `.ci/remote.sh` | `run_remote` (`--host`) |
 | `.ci/secrets.sh` | `create_secrets` (`--secrets`) |
 | `.ci/stack.sh` | `deploy_stack` (ghcr login, pull, stack deploy) |
+| `.ci/utils.sh` | `fail`, `hash_file`, `hash_template` |
 
 ### Flags
 
