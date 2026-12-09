@@ -24,7 +24,7 @@ Which document owns which kind of fact, and how to keep them in sync. When two d
 | Authelia, OIDC clients, API token model, CORS | `auth.md` |
 | Endpoint shapes, pagination, response fields | `api.md` |
 | Spring Boot package layout and client pattern | `spring-boot.md` |
-| wg-easy, WIP/secret-gated sites, Python sidecar | `wg-easy.md`, `sites-wip.md`, `python-utils.md` |
+| wg-easy, WIP/secret-gated sites, maintenance redirect (hiding a running site from visitors), Python sidecar | `wg-easy.md`, `sites-wip.md`, `python-utils.md` |
 | Failure symptoms and fixes | `troubleshooting.md` |
 | Registering a site in compose/matrix/Prometheus (procedure) | `new-site` skill, `references/infra-wiring.md` |
 | Ordering and style rules | `steering/coding-conventions.md` |

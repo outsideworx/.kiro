@@ -12,6 +12,9 @@ Symptom → likely cause → fix, for failures that have actually happened or fo
 | Aliases (`services-postgres`, etc.) do not resolve | Aliases are task-scoped: they only resolve on the node running the aliased task | Keep `authelia`, `postgres` and `services` on the same node |
 | Prometheus cannot scrape the Spring Boot actuator | Target uses `services_services` and Spring rejects the underscore Host header | Target must be `services-services:81` (alias) |
 | `wg-easy` Prometheus target is down | The metrics endpoint is not enabled in the wg-easy admin UI or its password is not the `wg_metrics_token` value | Enable Prometheus metrics in the admin UI and set the password to the token printed by `deploy.sh --secrets` (see `wg-easy.md`) |
+| A site's domain suddenly lands on `outsideworx.net/maintenance_*` | The router carries the `maintenance` middleware on purpose (site hidden from visitors; the service itself keeps running) | Remove `maintenance` from the router's `middlewares` and have the user deploy (see `sites-wip.md`) |
+| `www.<domain>` of a site in maintenance mode shows 404 or a certificate warning instead of the maintenance page | The router rule lists only the bare domain, so `www.` matches no router and gets no certificate | Add `Host(`www.<domain>`)` to the rule; keep `compress,maintenance` as middlewares (see `sites-wip.md`) |
+| The maintenance redirect ends on a 404 | The `outsideworx` image does not contain the `maintenance_*.html` page yet (not pushed, or image not rebuilt) | Push `outsideworx`, wait for its build, then deploy `sites` |
 | A site target is down and `/metrics` is served as `text/html` | Prometheus 3.x rejects `text/html`; Express defaults string bodies to it | Return `text/plain; version=0.0.4` explicitly (see `monitoring.md`) |
 
 ## Auth and API

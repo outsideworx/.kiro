@@ -2,7 +2,7 @@
 
 ## Overview
 
-WIP sites are client projects not yet ready for their own domain. They live as git submodules of an existing site repo and are protected by a lightweight cookie-based secret. When ready, they graduate to a standalone compose service with their own domain.
+WIP sites are client projects not yet ready for their own domain. They live as git submodules of an existing site repo and are protected by a lightweight cookie-based secret. When ready, they graduate to a standalone compose service with their own domain. A site that is already deployed but must not be reachable by visitors yet can instead be hidden behind the `maintenance` redirect; the service keeps running (see "Maintenance Redirect" below).
 
 ## Submodule Integration
 
@@ -62,6 +62,27 @@ When a WIP site is ready for its own domain:
 5. Add to Prometheus scrape targets
 6. Remove the `CLIENT_SECRET` environment variables (no longer needed)
 7. Optionally follow the `new-client` skill if it also needs API access
+
+## Maintenance Redirect (Under Construction)
+
+This makes a site unavailable to visitors, it does **not** take it down: the service keeps running, stays on its network and stays healthy. Only Traefik's routing changes.
+
+For a site that must stay deployed but not be reachable yet (currently `tunde-divat`), attach the `maintenance` Traefik middleware to its router instead of detaching the service from its networks:
+
+```yaml
+- traefik.http.routers.<name>.middlewares=compress,maintenance
+```
+
+Every request is redirected (302) to `https://outsideworx.net/maintenance_hu`, a self-contained Hungarian page (`maintenance_hu.html` in the `outsideworx` repo, `noindex`; English `maintenance.html` and German `maintenance_de.html` exist as siblings). The service stays on its network, so its health check and Prometheus target stay healthy. To go live, remove `maintenance` from the router's `middlewares` and deploy. The middleware is defined once on the `outsideworx` service labels (see `traefik.md`).
+
+Rules and gotchas:
+
+- **One target for all sites.** The redirect replacement is a fixed URL (currently the Hungarian page, because the only site using it is `tunde-divat`). It cannot pick a language or show the originating site's branding. For another audience, change the replacement in the middleware definition (affects every router using it) or define a second middleware (e.g. `maintenance-de`) pointing at the matching page.
+- **Everything is redirected**, including deep links and `/api/` calls: the regex `^https://.*` matches any host and path and the replacement drops the path.
+- **Cover every host.** The middleware only runs on requests the router matches. A host missing from the router rule (e.g. `www.<domain>` when the rule lists only `<domain>`) gets a Traefik 404 and no certificate from the resolver, not the maintenance page. List every host users might type in the rule. Do not add `www-redirect` next to `maintenance`: the maintenance regex already matches `www.` hosts, and chaining would add a second hop.
+- **Deploy order.** The target pages live in the `outsideworx` image. Push `outsideworx` and let its image rebuild and deploy before (or together with) the `sites` change, otherwise visitors are redirected to a 404.
+- **Test compose** does not define the middleware; the redirect is prod-only.
+- **Pages** (`maintenance.html`, `maintenance_de.html`, `maintenance_hu.html`) are static, self-contained (inline CSS, same-origin logo) and `noindex`. Keep them free of external assets, since the site CSP is restrictive.
 
 ## Client Secret Access Control
 

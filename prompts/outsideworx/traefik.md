@@ -75,16 +75,20 @@ In prod the `server.port` label is always set. In the sites test compose it is o
 
 Currently defined:
 - `compress` — gzip/brotli response compression for text content types (used by all sites, incl. tunde-divat)
+- `maintenance` — Temporary (302) redirect of every request to `https://outsideworx.net/maintenance_hu`, the static Hungarian under-construction page in the `outsideworx` repo (`maintenance_hu.html`; English and German siblings exist). Attach it to a router to hide a running site from visitors (the service keeps running and stays on its network); remove it to go live (see `sites-wip.md`)
 - `www-redirect` — Strips `www.` prefix via regex redirect (used by all static sites)
 
 ```yaml
 - traefik.http.middlewares.compress.compress.includedcontenttypes=text/css,text/html,text/javascript,text/plain,application/javascript,application/json,image/svg+xml
+- traefik.http.middlewares.maintenance.redirectregex.permanent=false
+- traefik.http.middlewares.maintenance.redirectregex.regex=^https://.*
+- traefik.http.middlewares.maintenance.redirectregex.replacement=https://outsideworx.net/maintenance_hu
 - traefik.http.middlewares.www-redirect.redirectregex.permanent=true
 - traefik.http.middlewares.www-redirect.redirectregex.regex=^https://www\.(.+)
 - traefik.http.middlewares.www-redirect.redirectregex.replacement=https://$${1}
 ```
 
-Both are defined once, on the `outsideworx` site service's labels in `sites/compose.yaml` (`compose-test.yaml` defines and uses none), and referenced by plain name (e.g. `middlewares=compress,www-redirect`) from every prod router. `includedContentTypes` keeps Traefik from recompressing images/video; already-encoded responses are passed through. Compression is applied in Traefik rather than Apache (`mod_deflate` is not enabled) so it also covers the Express app.
+All three are defined once, on the `outsideworx` site service's labels in `sites/compose.yaml` (`compose-test.yaml` defines and uses none), and referenced by plain name (e.g. `middlewares=compress,www-redirect`) from every prod router. `includedContentTypes` keeps Traefik from recompressing images/video; already-encoded responses are passed through. Compression is applied in Traefik rather than Apache (`mod_deflate` is not enabled) so it also covers the Express app.
 
 ## Routing Map
 
