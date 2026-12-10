@@ -7,6 +7,7 @@
 | Prometheus | prom/prometheus | — | internal |
 | Grafana | grafana/grafana | 80 | — |
 | Loki | grafana/loki | 80 | — |
+| mcp-grafana | grafana/mcp-grafana | 80 | 81 |
 | Promtail | grafana/promtail | 80 | 80 |
 | ntfy | binwiederhier/ntfy | 80 | 81 |
 
@@ -16,7 +17,7 @@
 - Scrape interval: 1m (prod), 5s (test)
 - Retention: 365 days (`--storage.tsdb.retention.time=365d`)
 - Data volume: named volume `prometheus` (mounted at `/prometheus`)
-- Scrape targets: authelia:81, loki, ntfy:81, postgres-exporter, promtail, services-services:81 (path `/actuator/prometheus`), every site container (static sites and `tunde-divat`), traefik:81, wg-easy:51821 (path `/metrics/prometheus`, bearer-token auth — see the `wg-easy` prompt)
+- Scrape targets: authelia:81, loki, mcp-grafana:81, ntfy:81, postgres-exporter, promtail, services-services:81 (path `/actuator/prometheus`), every site container (static sites and `tunde-divat`), traefik:81, wg-easy:51821 (path `/metrics/prometheus`, bearer-token auth — see the `wg-easy` prompt)
 - In test mode, services target is `host.docker.internal:8081` (app runs on host)
 - The `tunde-divat` npm app is scraped in the same `sites` job. Its `/metrics` is an Express route returning `up 1` with `Content-Type: text/plain; version=0.0.4` — the same health-only line as the static sites' `metrics.txt`, not application metrics. The explicit content type matters: Prometheus 3.x rejects scrapes served as `text/html`, which is what Express sends for a bare string (and why the target was previously removed).
 
@@ -56,6 +57,36 @@
   - `job` = compose project name
   - `app` = container name (stripped leading `/`)
 
+## mcp-grafana
+
+A read-only MCP (Model Context Protocol) server in front of Grafana, used as a Claude custom connector (claude.ai, and from there the Claude mobile app). Claude's connectors call it from Anthropic's servers, not from the device, so it has to be public; a VPN-only endpoint would be unreachable.
+
+- Image: `grafana/mcp-grafana:0.11.2`, no config file (flags and env only)
+- Flags: `--address=0.0.0.0:80`, `--disable-write`, `--metrics`, `--metrics-address=:81`, `-t=streamable-http`
+- Exposed at: `https://grafana.outsideworx.net/mcp`, a second Traefik router on the Grafana host with an exact `Path(`/mcp`)` match (see `traefik.md`)
+- Transport: streamable HTTP, a single endpoint. POST, GET (event stream) and DELETE all use `/mcp`; `/mcp/` and `/mcp/<anything>` return 404, so an exact match loses nothing
+- Grafana access: `GRAFANA_URL: http://services_grafana`, authenticated with `GRAFANA_SERVICE_ACCOUNT_TOKEN` (`GRAFANA_MCP_TOKEN` in `.env`) of a Viewer-role Grafana service account
+- Security: none of its own (no Authelia, no URL secret, no rate limit) by choice. Anyone who finds the URL can use it; the Viewer token and `--disable-write` are the only limits. A Viewer can query every datasource, i.e. all Prometheus metrics and all Loki logs (client IPs, request IDs). Revoke the service account token to cut access
+- Runs as the image's own user (uid 1000): Docker sets `net.ipv4.ip_unprivileged_port_start=0` in containers, so it can bind port 80 without root
+- Health: `GET /healthz` on port 80 returns `ok`. The image has `bash` but no `wget`/`curl`, so the Docker healthcheck is a bash `/dev/tcp` probe that greps for `200 OK`. `/healthz` only proves the process is alive: it stays `ok` when Grafana is unreachable or the token is invalid
+- Metrics: `/metrics` on port 81, scraped as job `mcp-grafana`. Until tool calls happen it only exposes `target_info` and Go runtime metrics
+- OAuth discovery: MCP clients may probe `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` on the host. These hit Grafana, which answers `302` to `/login`, not the `404` a no-auth server would give (see `troubleshooting.md`)
+
+| Aspect | Prod (`compose.yaml`) | Test (`compose-test.yaml`) |
+|--------|-----------------------|----------------------------|
+| URL | `https://grafana.outsideworx.net/mcp` | `https://grafana.localhost/mcp` |
+| Grafana URL | `http://services_grafana` | `http://grafana` |
+| Grafana auth | `GRAFANA_SERVICE_ACCOUNT_TOKEN` (Viewer service account) | `GRAFANA_USERNAME`/`GRAFANA_PASSWORD` = `admin`/`admin` (Grafana default; the test Grafana starts fresh, with no service account). Only `--disable-write` keeps it read-only |
+| Scrape target | `services_mcp-grafana:81` | `mcp-grafana:81` |
+
+### Setup (prod)
+
+> Steps 1–2 happen in the Grafana UI and cannot be checked from the repo.
+
+1. In Grafana, create a service account with the Viewer role and generate a token for it.
+2. Add it to `services/.env` as `GRAFANA_MCP_TOKEN` and run `deploy.sh` (manual approval).
+3. On claude.ai, add a custom connector with URL `https://grafana.outsideworx.net/mcp` and no auth. It then appears in the mobile app.
+
 ## ntfy
 
 - Config: `ntfy.yaml` (prod), `ntfy-test.yaml` (test)
@@ -76,6 +107,7 @@
 | Grafana root URL | `grafana.outsideworx.net` | `grafana.localhost` |
 | ntfy auth | env-based keys | hardcoded test token |
 | Services target | `services-services:81` | `host.docker.internal:8081` |
+| mcp-grafana auth | Viewer service account token | Grafana `admin`/`admin` |
 
 ## File Layout
 

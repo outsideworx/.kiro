@@ -29,6 +29,7 @@ There are no other per-service networks.
 | authelia | Yes | — |
 | grafana | Yes | — |
 | loki | Yes | — |
+| mcp-grafana | Yes | — |
 | ntfy | Yes | — |
 | postgres | Yes | — |
 | postgres-exporter | Yes | — |
@@ -160,6 +161,7 @@ graph TB
         prometheus["prometheus"]
         promtail["promtail\n(global)"]
         loki["loki\n:80"]
+        mcp_grafana["mcp-grafana\n:80, :81"]
     end
 
     subgraph sites stack
@@ -170,6 +172,7 @@ graph TB
     Internet -->|":80/:443"| traefik
     traefik -->|"Host header routing"| authelia
     traefik -->|"Host header routing"| grafana
+    traefik -->|"Host + /mcp path routing"| mcp_grafana
     traefik -->|"Host header routing"| ntfy
     traefik -->|"Host header routing"| services
     traefik -->|"Host header routing"| sites
@@ -178,12 +181,14 @@ graph TB
     services -->|"JDBC :5432"| postgres
     services -->|"OIDC HTTP :80"| authelia
     grafana -->|"OIDC HTTP :80"| authelia
+    mcp_grafana -->|"Grafana API :80"| grafana
     sites -->|"ProxyPass /api/ :80"| services
     postgres_exporter -->|"PostgreSQL :5432"| postgres
     utils -->|"PostgreSQL :5432"| postgres
 
     prometheus -.->|"scrape :81"| authelia
     prometheus -.->|"scrape :80"| loki
+    prometheus -.->|"scrape :81"| mcp_grafana
     prometheus -.->|"scrape :81"| ntfy
     prometheus -.->|"scrape :80"| postgres_exporter
     prometheus -.->|"scrape :80"| promtail
@@ -196,10 +201,11 @@ graph TB
 
 ### Reading the Graph
 
-- **Traefik** is the single ingress point. It terminates TLS and routes to all labeled backend services based on the `Host` header: the services-stack apps (authelia, grafana, ntfy, services, wg-easy) and all sites in the sites stack (each on its own domain). npm apps are also routed here, to port `80` (their Express server).
+- **Traefik** is the single ingress point. It terminates TLS and routes to all labeled backend services based on the `Host` header: the services-stack apps (authelia, grafana, mcp-grafana, ntfy, services, wg-easy; `mcp-grafana` shares the Grafana host and is selected by its exact `/mcp` path) and all sites in the sites stack (each on its own domain). npm apps are also routed here, to port `80` (their Express server).
 - **Sites → services** is an internal connection (Apache `ProxyPass`), not routed through Traefik. The sites provisioned with API tokens (come-in-and-find-out, gaiapeeps, soupart, outsideworx) make these calls. `outsideworx` uses its token when serving the `/clients/<name>` mirror instances of come-in-and-find-out, gaiapeeps, and soupart — their frontend JS calls `/api/`, which the `outsideworx` Apache proxies with `X-Caller-Id: outsideworx`. npm apps make **no** such call — they are self-contained (own Express API + SQLite), never reaching the Spring Boot backend or PostgreSQL.
 - **Grafana → authelia** is also internal (OIDC token exchange), not through Traefik.
-- **Prometheus** scrapes every service that exposes metrics (prod): services_authelia:81, services_loki:80, services_ntfy:81, services_postgres-exporter:80, services_promtail:80, services-services:81 (alias), services_traefik:81, and every site on :80 (static sites and `tunde-divat`). In test, come-in-and-find-out, gaiapeeps, soupart and tunde-divat are targeted (see `monitoring.md`). The npm app's `/metrics` is the same health-only line as the static sites (see `monitoring.md`).
+- **mcp-grafana → grafana** is internal too (`http://services_grafana`, Grafana HTTP API with a service account token); Traefik only carries the MCP traffic coming in from Claude.
+- **Prometheus** scrapes every service that exposes metrics (prod): services_authelia:81, services_loki:80, services_mcp-grafana:81, services_ntfy:81, services_postgres-exporter:80, services_promtail:80, services-services:81 (alias), services_traefik:81, and every site on :80 (static sites and `tunde-divat`). In test, come-in-and-find-out, gaiapeeps, soupart and tunde-divat are targeted (see `monitoring.md`). The npm app's `/metrics` is the same health-only line as the static sites (see `monitoring.md`).
 - **Promtail** runs in global mode (one instance per Swarm node) and pushes logs from all containers to Loki.
 
 ## Detailed Communication Paths
@@ -211,8 +217,10 @@ graph TB
 | services | services-postgres (alias) | JDBC :5432 | Database |
 | services | services-authelia (alias) | HTTP :80 | OIDC token, userinfo, JWKS |
 | grafana | services_authelia | HTTP :80 | OIDC token, userinfo |
+| mcp-grafana | services_grafana | HTTP :80 | Grafana API (service account token) |
 | prometheus | services_authelia | HTTP :81 | Metrics scrape |
 | prometheus | services_loki | HTTP :80 | Metrics scrape |
+| prometheus | services_mcp-grafana | HTTP :81 | Metrics scrape |
 | prometheus | services_ntfy | HTTP :81 | Metrics scrape |
 | prometheus | services_postgres-exporter | HTTP :80 | Metrics scrape |
 | prometheus | services_promtail | HTTP :80 | Metrics scrape |
@@ -234,8 +242,10 @@ graph TB
 | services (host) | oauth.localhost (via Traefik) | HTTPS :443 | OIDC (browser redirects) |
 | services (host) | oauth.localhost (via Traefik) | HTTPS :443 | OIDC token/userinfo/JWKS |
 | grafana | authelia | HTTP :80 | OIDC token, userinfo |
+| mcp-grafana | grafana | HTTP :80 | Grafana API (admin basic auth) |
 | prometheus | authelia | HTTP :81 | Metrics scrape |
 | prometheus | loki | HTTP :80 | Metrics scrape |
+| prometheus | mcp-grafana | HTTP :81 | Metrics scrape |
 | prometheus | ntfy | HTTP :81 | Metrics scrape |
 | prometheus | postgres-exporter | HTTP :80 | Metrics scrape |
 | prometheus | promtail | HTTP :80 | Metrics scrape |
@@ -251,7 +261,7 @@ graph TB
 | Port | Used for |
 |------|----------|
 | 80 | Default HTTP — business traffic and metrics on some services (loki, postgres-exporter, promtail, all sites) |
-| 81 | Dedicated metrics/actuator (authelia, ntfy, services, traefik) |
+| 81 | Dedicated metrics/actuator (authelia, mcp-grafana, ntfy, services, traefik) |
 | 443 | HTTPS (Traefik only) |
 | 5432 | PostgreSQL |
 | 8080 | Spring Boot app in test mode (on host) |

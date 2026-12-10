@@ -16,6 +16,8 @@ Symptom → likely cause → fix, for failures that have actually happened or fo
 | `www.<domain>` of a site in maintenance mode shows 404 or a certificate warning instead of the maintenance page | The router rule lists only the bare domain, so `www.` matches no router and gets no certificate | Add `Host(`www.<domain>`)` to the rule; keep `compress,maintenance` as middlewares (see `sites-wip.md`) |
 | The maintenance redirect ends on a 404 | The `outsideworx` image does not contain the `maintenance_*.html` page yet (not pushed, or image not rebuilt) | Push `outsideworx`, wait for its build, then deploy `sites` |
 | A site target is down and `/metrics` is served as `text/html` | Prometheus 3.x rejects `text/html`; Express defaults string bodies to it | Return `text/plain; version=0.0.4` explicitly (see `monitoring.md`) |
+| The Claude connector for `grafana.outsideworx.net/mcp` fails to connect or asks for a login | MCP OAuth discovery (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`) does not match the exact `Path(`/mcp`)` router, so Grafana answers `302` to `/login` instead of the `404` a no-auth server gives | Add `\|\| PathPrefix(`/.well-known/oauth-`)` to the `mcp-grafana` router rule so `mcp-grafana` answers 404 (see `monitoring.md`) |
+| `mcp-grafana` is healthy, but every tool call fails | `/healthz` only proves the process is up; the `GRAFANA_MCP_TOKEN` service account token is expired, revoked or missing, or Grafana is down | Check `docker service logs services_mcp-grafana`; issue a new Viewer token, update `.env`, and have the user deploy |
 
 ## Auth and API
 

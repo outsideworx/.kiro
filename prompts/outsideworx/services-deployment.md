@@ -69,6 +69,7 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 | postgres | postgres | internal only | Named volume `postgres` |
 | grafana | grafana/grafana | via Traefik | See monitoring.md |
 | loki | grafana/loki | internal only | See monitoring.md |
+| mcp-grafana | grafana/mcp-grafana | via Traefik (`grafana.outsideworx.net/mcp`) | Read-only MCP server for Claude; see monitoring.md |
 | prometheus | prom/prometheus | internal only | See monitoring.md |
 | promtail | grafana/promtail | internal only | Global deploy mode |
 | ntfy | binwiederhier/ntfy | via Traefik | See monitoring.md |
@@ -216,6 +217,7 @@ All variables required for the services stack:
 | `GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET` | grafana, deploy.sh | Grafana's OIDC client secret (pbkdf2-hashed into `authelia.yaml`) |
 | `GF_SECURITY_ADMIN_PASSWORD` | grafana | Grafana admin password |
 | `GF_SECURITY_ADMIN_USER` | grafana | Grafana admin username |
+| `GRAFANA_MCP_TOKEN` | mcp-grafana | Token of the Viewer-role Grafana service account (→ `GRAFANA_SERVICE_ACCOUNT_TOKEN`; see monitoring.md) |
 | `MAILERSEND_SDK_TOKEN` | services | MailerSend API token for email |
 | `NTFY_ADMIN_TOKEN` | — | ntfy admin token (reference only) |
 | `NTFY_WEB_PUSH_PRIVATE_KEY` | ntfy | Web push VAPID private key |

@@ -98,6 +98,7 @@ All three are defined once, on the `outsideworx` site service's labels in `sites
 |---------|--------|------|
 | authelia | `oauth.outsideworx.net` | 80 |
 | grafana | `grafana.outsideworx.net` | 80 |
+| mcp-grafana | `grafana.outsideworx.net/mcp` (exact `Path(`/mcp`)`; the longer rule wins over `grafana`'s plain `Host` rule) | 80 |
 | ntfy | `ntfy.outsideworx.net` | 80 |
 | services | `services.outsideworx.net` | 80 |
 | wg-easy | `vpn.outsideworx.net` | 51821 (admin UI only — see the `wg-easy` prompt) |

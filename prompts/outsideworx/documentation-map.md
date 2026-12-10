@@ -18,7 +18,7 @@ Which document owns which kind of fact, and how to keep them in sync. When two d
 | Site list, domains, site types, token and cache-volume use | `sites-deployment.md` (sites table) |
 | Which service joins which network, hostname conventions | `networking.md` |
 | Traefik routing, middlewares, labels | `traefik.md` |
-| Prometheus targets, Loki/Promtail/Grafana/ntfy settings | `monitoring.md` |
+| Prometheus targets, Loki/Promtail/Grafana/ntfy/mcp-grafana settings | `monitoring.md` |
 | Build matrix, dispatch payloads, workflow behaviour, `DOC:` rule | `github-actions.md` |
 | Compose structure, `deploy.sh`, configs, secrets, `.env` variables of the services stack | `services-deployment.md` |
 | Authelia, OIDC clients, API token model, CORS | `auth.md` |
