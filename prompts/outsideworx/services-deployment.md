@@ -219,6 +219,7 @@ All variables required for the services stack:
 | `GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET` | grafana, deploy.sh | Grafana's OIDC client secret (pbkdf2-hashed into `authelia.yaml`) |
 | `GF_SECURITY_ADMIN_PASSWORD` | grafana | Grafana admin password |
 | `GF_SECURITY_ADMIN_USER` | grafana | Grafana admin username |
+| `GRAFANA_MCP_CLIENT_TOKEN` | traefik (mcp-grafana router label) | Client API key: the `X-Auth-Token` header value the MCP client must send (hex; see monitoring.md) |
 | `GRAFANA_MCP_TOKEN` | mcp-grafana | Token of the Viewer-role Grafana service account (→ `GRAFANA_SERVICE_ACCOUNT_TOKEN`; see monitoring.md) |
 | `MAILERSEND_SDK_TOKEN` | services | MailerSend API token for email |
 | `NTFY_ADMIN_TOKEN` | — | ntfy admin token (reference only) |

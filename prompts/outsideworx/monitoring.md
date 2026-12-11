@@ -63,20 +63,21 @@ A read-only MCP (Model Context Protocol) server in front of Grafana, used as a C
 
 - Image: `grafana/mcp-grafana:0.11.2`, no config file (flags and env only)
 - Flags: `--address=0.0.0.0:80`, `--disable-write`, `--metrics`, `--metrics-address=:81`, `-t=streamable-http`
-- Exposed at: `https://grafana.outsideworx.net/mcp`, a second Traefik router on the Grafana host with an exact `Path(`/mcp`)` match (see `traefik.md`)
+- Exposed at: `https://grafana.outsideworx.net/mcp`, a second Traefik router on the Grafana host with an exact `Path(`/mcp`)` match plus a `Header(`X-Auth-Token`, ...)` match on the client token (see `traefik.md`)
 - Transport: streamable HTTP, a single endpoint. POST, GET (event stream) and DELETE all use `/mcp`; `/mcp/` and `/mcp/<anything>` return 404, so an exact match loses nothing
 - Grafana access: `GRAFANA_URL: http://services_grafana`, authenticated with `GRAFANA_SERVICE_ACCOUNT_TOKEN` (`GRAFANA_MCP_TOKEN` in `.env`) of a Viewer-role Grafana service account
-- Security: none of its own (no Authelia, no URL secret, no rate limit) by choice. Anyone who finds the URL can use it; the Viewer token and `--disable-write` are the only limits. A Viewer can query every datasource, i.e. all Prometheus metrics and all Loki logs (client IPs, request IDs). Revoke the service account token to cut access
+- Security: an API key checked by Traefik, not by `mcp-grafana`. The router rule requires the header `X-Auth-Token` to equal `GRAFANA_MCP_CLIENT_TOKEN` (hex, from `.env`); a request without it matches no router and gets Traefik's `404`. There is no Authelia and no rate limit. The key sits in the service labels (visible via `docker service inspect`) and is compared without constant-time protection, which is acceptable over TLS with a long random key. Behind the key, the Viewer token and `--disable-write` limit what a caller can do: a Viewer can query every datasource, i.e. all Prometheus metrics and all Loki logs (client IPs, request IDs). Rotate the key by changing `GRAFANA_MCP_CLIENT_TOKEN` in `.env`, updating the connector header and redeploying; revoke the service account token to cut Grafana access entirely
 - Runs as the image's own user (uid 1000): Docker sets `net.ipv4.ip_unprivileged_port_start=0` in containers, so it can bind port 80 without root
 - Health: `GET /healthz` on port 80 returns `ok`. The image has `bash` but no `wget`/`curl`, so the Docker healthcheck is a bash `/dev/tcp` probe that greps for `200 OK`. `/healthz` only proves the process is alive: it stays `ok` when Grafana is unreachable or the token is invalid
 - Metrics: `/metrics` on port 81, scraped as job `mcp-grafana`. Until tool calls happen it only exposes `target_info` and Go runtime metrics
-- OAuth discovery: MCP clients may probe `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` on the host. These hit Grafana, which answers `302` to `/login`, not the `404` a no-auth server would give (see `troubleshooting.md`)
+- OAuth discovery: MCP clients may probe `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` on the host. They do not match the `/mcp` router (and carry no key), so Grafana answers `302` to `/login`. With the key in place the connector does not need discovery to succeed, since it sends the header on `/mcp` directly (see `troubleshooting.md`)
 
 | Aspect | Prod (`compose.yaml`) | Test (`compose-test.yaml`) |
 |--------|-----------------------|----------------------------|
 | URL | `https://grafana.outsideworx.net/mcp` | `https://grafana.localhost/mcp` |
 | Grafana URL | `http://services_grafana` | `http://grafana` |
 | Grafana auth | `GRAFANA_SERVICE_ACCOUNT_TOKEN` (Viewer service account) | `GRAFANA_USERNAME`/`GRAFANA_PASSWORD` = `admin`/`admin` (Grafana default; the test Grafana starts fresh, with no service account). Only `--disable-write` keeps it read-only |
+| Client key | `X-Auth-Token` header must equal `GRAFANA_MCP_CLIENT_TOKEN` | None (router matches `Path` only) |
 | Scrape target | `services_mcp-grafana:81` | `mcp-grafana:81` |
 
 ### Setup (prod)
@@ -84,8 +85,9 @@ A read-only MCP (Model Context Protocol) server in front of Grafana, used as a C
 > Steps 1–2 happen in the Grafana UI and cannot be checked from the repo.
 
 1. In Grafana, create a service account with the Viewer role and generate a token for it.
-2. Add it to `services/.env` as `GRAFANA_MCP_TOKEN` and run `deploy.sh` (manual approval).
-3. On claude.ai, add a custom connector with URL `https://grafana.outsideworx.net/mcp` and no auth. It then appears in the mobile app.
+2. Add it to `services/.env` as `GRAFANA_MCP_TOKEN`.
+3. Generate the client key with `openssl rand -hex 32` and add it to `services/.env` as `GRAFANA_MCP_CLIENT_TOKEN`. Then run `deploy.sh` (manual approval).
+4. In the MCP client, add the server with URL `https://grafana.outsideworx.net/mcp` and the HTTP header `X-Auth-Token: <GRAFANA_MCP_CLIENT_TOKEN>`.
 
 ## ntfy
 
@@ -107,7 +109,7 @@ A read-only MCP (Model Context Protocol) server in front of Grafana, used as a C
 | Grafana root URL | `grafana.outsideworx.net` | `grafana.localhost` |
 | ntfy auth | env-based keys | hardcoded test token |
 | Services target | `services-services:81` | `host.docker.internal:8081` |
-| mcp-grafana auth | Viewer service account token | Grafana `admin`/`admin` |
+| mcp-grafana auth | Viewer service account token, `X-Auth-Token` client key | Grafana `admin`/`admin`, no client key |
 
 ## File Layout
 
