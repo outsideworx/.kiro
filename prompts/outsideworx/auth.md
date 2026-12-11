@@ -43,7 +43,7 @@ flowchart LR
 | `services` | `https://services.outsideworx.net/login/oauth2/code/authelia` | Spring Boot app |
 | `wg-easy` | `https://vpn.outsideworx.net/api/auth/oidc/callback`, `https://vpn.outsideworx.net/api/auth/oidc/link` | wg-easy (see `wg-easy` prompt) |
 
-Each client's `secret` is the pbkdf2-sha512 digest of the plaintext the consumer sends: `GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET` (grafana), `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET` (services), `WG_OAUTH_OIDC_CLIENT_SECRET` (wg-easy). In prod no digest is committed: the templates carry `${AUTHELIA_OIDC_<CLIENT>_HASH}` / `${AUTHELIA_USER_<USER>_HASH}` placeholders that `deploy.sh` fills from `.env` at deploy time (see `services-deployment.md`, "Authelia Templates").
+Each client's `secret` is the pbkdf2-sha512 digest of the plaintext the consumer sends: `GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET` (grafana), `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET` (services), `WG_OAUTH_OIDC_CLIENT_SECRET` (wg-easy). In prod no digest is committed: the templates carry `${AUTHELIA_OIDC_<CLIENT>_HASH}` / `${AUTHELIA_USER_<USER>_HASH}` placeholders that `deploy.sh --secrets` fills from `.env` and stores as Swarm secrets (see `services-deployment.md`, "Authelia Templates").
 
 Authelia 4.37 has no configuration template filters (`X_AUTHELIA_CONFIG_FILTERS`, `{{ secret "..." }}` arrived in 4.38). On 4.37 such an expression is taken literally as the client secret and every token exchange fails with `passwords don't match`, so the digests must be rendered into the file before deploy.
 

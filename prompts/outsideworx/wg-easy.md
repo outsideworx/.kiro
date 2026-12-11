@@ -66,7 +66,7 @@ wg-easy:
 
 Differences from the other two clients: `wg-easy` requests **no `groups` scope** (it has no admin/viewer role mapping like Grafana does) and registers **two** redirect URIs — `/callback` (initial OIDC login) and `/link` (linking an OIDC identity to an existing local wg-easy account). `OAUTH_AUTO_LAUNCH: "oidc"` skips wg-easy's own login form and goes straight to the Authelia redirect.
 
-The client secret is supplied via `WG_OAUTH_OIDC_CLIENT_SECRET` in `.env`, mapped to `OAUTH_OIDC_CLIENT_ID`/`OAUTH_OIDC_CLIENT_SECRET` in compose — the same pattern used for Grafana's and Spring Boot's OIDC client secrets. `deploy.sh` pbkdf2-hashes the same value into `AUTHELIA_OIDC_WG_EASY_HASH` when it renders `authelia.yaml` (see `services-deployment.md`, "Authelia Templates"). See `auth.md` for the full OIDC client table and the general Authelia setup.
+The client secret is supplied via `WG_OAUTH_OIDC_CLIENT_SECRET` in `.env`, mapped to `OAUTH_OIDC_CLIENT_ID`/`OAUTH_OIDC_CLIENT_SECRET` in compose — the same pattern used for Grafana's and Spring Boot's OIDC client secrets. `deploy.sh` pbkdf2-hashes the same value into `AUTHELIA_OIDC_WG_EASY_HASH` when `--secrets` renders `authelia.yaml` (see `services-deployment.md`, "Authelia Templates"). See `auth.md` for the full OIDC client table and the general Authelia setup.
 
 ## Traefik Integration
 
@@ -113,7 +113,7 @@ See `monitoring.md` for the full scrape target list and general Prometheus conve
 | Secret/Variable | Where | Purpose |
 |---|---|---|
 | `wg_metrics_token` | Docker secret (external) | Bearer token Prometheus uses to scrape `/metrics/prometheus` |
-| `WG_OAUTH_OIDC_CLIENT_SECRET` | `.env` → `OAUTH_OIDC_CLIENT_SECRET` env var; its digest is rendered into `authelia.yaml` by `deploy.sh` | Authelia OIDC client secret for `wg-easy` |
+| `WG_OAUTH_OIDC_CLIENT_SECRET` | `.env` → `OAUTH_OIDC_CLIENT_SECRET` env var; its digest is rendered into `authelia.yaml` by `deploy.sh --secrets` | Authelia OIDC client secret for `wg-easy` |
 
 ### Generating `wg_metrics_token`
 
@@ -153,11 +153,11 @@ systemctl restart systemd-modules-load.service
 On a fresh host, in order:
 
 1. `deploy.sh --network <IP>` — overlay networks + kernel modules. Open `51820/udp` on the host firewall (public VPN port, host mode).
-2. `deploy.sh --secrets` — note the printed `wg_metrics_token` value.
-3. Add `WG_OAUTH_OIDC_CLIENT_SECRET` to `.env` (plaintext; `deploy.sh` renders its pbkdf2 hash into the `wg-easy` client of `authelia.yaml`).
+2. Add `WG_OAUTH_OIDC_CLIENT_SECRET` to `.env` (plaintext; `deploy.sh --secrets` renders its pbkdf2 hash into the `wg-easy` client of `authelia.yaml`).
+3. `deploy.sh --secrets` — note the printed `wg_metrics_token` value.
 4. `deploy.sh` — deploy the stack.
 5. Open `https://vpn.outsideworx.net`, log in via Authelia, finish the wg-easy setup.
-6. In the wg-easy admin panel, enable the Prometheus metrics endpoint and set its password to the `wg_metrics_token` value from step 2. The `wg-easy` Prometheus target turns green on the next scrape.
+6. In the wg-easy admin panel, enable the Prometheus metrics endpoint and set its password to the `wg_metrics_token` value from step 3. The `wg-easy` Prometheus target turns green on the next scrape.
 
 The admin-UI settings live in the `wireguard` volume, so step 6 only needs repeating when the volume is wiped or the token is rotated. In test there is no volume: every fresh `compose-test.yaml` up requires redoing the UI setup, with metrics password `test`.
 

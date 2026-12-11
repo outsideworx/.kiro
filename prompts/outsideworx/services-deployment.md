@@ -31,13 +31,13 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 |------|--------|
 | `--host <user@server>` | Remote execution: copies `deploy.sh` and `.ci/` to `~/` on the target via `scp` and runs it there over `ssh`. Must be the first parameter and may only be followed by `--network` (e.g. `--host user@server --network <IP>`); any other combination is rejected, since `--secrets` must run on the Swarm manager it targets and the plain deployment needs the repo's config files and `.env` |
 | `--network` | Initializes Swarm (`docker swarm init --advertise-addr <IP>`; skipped with a warning when no IP is given), creates each missing overlay network (`edge`, `outsideworx`; existing ones are left alone, so it is safe to re-run after a prune removed one), and loads the iptables kernel modules wg-easy needs (`/etc/modules-load.d/wg-easy.conf`) |
-| `--secrets` | Generates `wg_metrics_token` (printed once — must be entered in the wg-easy admin UI) and the RSA 4096 key, stores both as Docker secrets |
+| `--secrets` | Sources `.env`; generates `wg_metrics_token` (printed once — must be entered in the wg-easy admin UI) and the RSA 4096 key, stores both as Docker secrets; renders and creates the Authelia secrets `authelia-<hash>` / `authelia-users-<hash>` if missing (see "Authelia Templates"). Re-run it after any change to an Authelia template or one of its `.env` values |
 | (no flag) | Deploys/updates the stack |
 
 ### Deployment Flow (no flag)
 
 1. Sources `.env` file
-2. Renders `authelia.yaml` and `authelia-users.yaml` from their templates with digests of the `.env` plaintexts (see "Authelia Templates"); both are deleted again on exit
+2. Computes the Authelia secret names and checks the secrets exist; aborts with `run ./deploy.sh --secrets first` otherwise (see "Authelia Templates")
 3. Computes SHA256 hashes of config files (for Swarm config/secret naming)
 4. Builds `utils.tar` from the `utils/` scripts (see "The `utils` Config Tarball") and hashes it
 5. `docker login ghcr.io` (user `outsideworx`, password `$DISPATCH_TOKEN`), then `docker compose pull`
@@ -49,7 +49,7 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 
 - Docker Swarm initialized (`--network` flag, requires IP address)
 - Both overlay networks created if missing (`--network` flag)
-- Secrets created (`--secrets` flag): `rsa_private_key`, `wg_metrics_token`
+- Secrets created (`--secrets` flag): `rsa_private_key`, `wg_metrics_token`, `authelia-<hash>`, `authelia-users-<hash>` (the last two must be re-created after changing a template or `.env` value)
 - Host firewall: `51820/udp` open (wg-easy VPN tunnel)
 - `.env` file present in repo root with all required variables
 
@@ -86,10 +86,10 @@ Most services join the `outsideworx` external overlay network. `traefik` and `pr
 ```yaml
 secrets:
   authelia:
-    file: ./authelia.yaml
+    external: true
     name: authelia-${HASH_AUTHELIA}
   authelia_users:
-    file: ./authelia-users.yaml
+    external: true
     name: authelia-users-${HASH_AUTHELIA_USERS}
   rsa_private_key:
     external: true
@@ -97,7 +97,7 @@ secrets:
     external: true
 ```
 
-`authelia` and `authelia_users` are file-based secrets created by `docker stack deploy` from the files `deploy.sh` renders (mounted at `/config/configuration.yml` and `/config/users.yaml`); they are secrets rather than configs because they carry password digests. `rsa_private_key` is used only by `authelia`. `wg_metrics_token` is used only by `prometheus` (bearer auth for scraping wg-easy — see the `wg-easy` prompt).
+`authelia` and `authelia_users` are external secrets created by `deploy.sh --secrets` from the files it renders (mounted at `/config/configuration.yml` and `/config/users.yaml`); they are secrets rather than configs because they carry password digests. `rsa_private_key` is used only by `authelia`. `wg_metrics_token` is used only by `prometheus` (bearer auth for scraping wg-easy — see the `wg-easy` prompt).
 
 ### Configs
 
@@ -114,13 +114,15 @@ Config files: `grafana.ini`, `logo.png`, `loki.yaml`, `ntfy.yaml`, `prometheus.y
 
 #### Authelia Templates
 
-`authelia.yaml.tpl` and `authelia-users.yaml.tpl` are committed; the rendered `authelia.yaml` and `authelia-users.yaml` are not (gitignored, and removed by a `trap ... EXIT` after every run, so their absence after a deploy is expected). On each deploy `deploy.sh`:
+`authelia.yaml.tpl` and `authelia-users.yaml.tpl` are committed; the rendered `authelia.yaml` and `authelia-users.yaml` are not (gitignored, and removed by a `trap ... EXIT` after every run, so their absence after a deploy is expected). On `deploy.sh --secrets`, for each of the two secrets that does not exist yet:
 
 1. Hashes every OIDC client secret with pbkdf2 (`GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET`, `WG_OAUTH_OIDC_CLIENT_SECRET` → `AUTHELIA_OIDC_<CLIENT>_HASH`) and every user password with argon2 (`AUTHELIA_USER_<USER>_PASSWORD` → `AUTHELIA_USER_<USER>_HASH`), using a transient `authelia/authelia:4.37 authelia crypto hash generate` container
 2. Fills the placeholders with `envsubst`, restricted to an explicit variable list so other `$` text in the templates is left alone
-3. Names the secrets with `hash_template`: SHA256 of the template plus the plaintext values. The rendered files cannot be hashed directly, because each run salts the digests anew and the name would change on every deploy
+3. Creates the secret with `docker secret create`, named with `hash_template`: SHA256 of the template plus the plaintext values. The rendered files cannot be hashed directly, because each render salts the digests anew
 
-The digests are rendered at deploy time because Authelia 4.37 has no configuration template filters (see `auth.md`). A missing or empty variable aborts the deploy with `Error: <VAR> is not set in .env`.
+Swarm secrets are immutable, so a name is only ever created once: an existing `authelia-<hash>` is skipped (same hash means same inputs), never re-rendered or updated. Updating it from a fresh render would fail with `only updates to Labels are allowed`. A plain deploy only runs `check_authelia_secrets`, which fails if a secret is missing. Old secrets are not removed automatically
+
+The digests are rendered at deploy time because Authelia 4.37 has no configuration template filters (see `auth.md`). A missing or empty variable aborts `--secrets` with `Error: <VAR> is not set in .env`.
 
 #### The `utils` Config Tarball
 
@@ -233,7 +235,7 @@ All variables required for the services stack:
 |--------|----------------------------|-------------------------------------|
 | Orchestrator | Docker Swarm (`docker stack deploy`) | Docker Compose (`docker compose up`) |
 | Network | External overlays `outsideworx` + `edge` | Default compose network |
-| Secrets | Docker secrets (external, plus the file-based `authelia`/`authelia_users` rendered by `deploy.sh`) | Not used (inline in config) |
+| Secrets | Docker secrets (all external; the Authelia ones are rendered and created by `deploy.sh --secrets`) | Not used (inline in config) |
 | Placement | `constraints: node.role == manager` | Not applicable |
 | Deploy mode | Swarm services with replicas | Plain containers |
 | Volumes | Named Docker volumes + host bind mount (`/var/run/docker.sock`) | Ephemeral / local bind mounts |
