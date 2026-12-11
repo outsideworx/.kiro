@@ -113,16 +113,19 @@ See `monitoring.md` for the full scrape target list and general Prometheus conve
 | Secret/Variable | Where | Purpose |
 |---|---|---|
 | `wg_metrics_token` | Docker secret (external) | Bearer token Prometheus uses to scrape `/metrics/prometheus` |
-| `WG_OAUTH_OIDC_CLIENT_SECRET` | `.env` → `OAUTH_OIDC_CLIENT_SECRET` env var; its digest is rendered into `authelia.yaml` by `deploy.sh --secrets` | Authelia OIDC client secret for `wg-easy` |
+| `WG_OAUTH_OIDC_CLIENT_SECRET` | `.env` → `OAUTH_OIDC_CLIENT_SECRET` env var; its digest is rendered into the `authelia-<hash>` secret by `deploy.sh --secrets` | Authelia OIDC client secret for `wg-easy` |
 
 ### Generating `wg_metrics_token`
 
-Part of `services/deploy.sh --secrets`, alongside the RSA key generation:
+Part of `services/deploy.sh --secrets` (`.ci/secrets.sh`), alongside the RSA key generation. The secret goes through `ensure_secret`, so it is only generated if it does not exist yet:
 
 ```bash
-wg_metrics_token=$(openssl rand -base64 32)
-echo "wg_metrics_token: $wg_metrics_token"
-echo "$wg_metrics_token" | docker secret create wg_metrics_token -
+generate_wg_metrics_token() {
+    local token
+    token=$(openssl rand -base64 32)
+    echo "wg_metrics_token: $token" >&2
+    echo "$token"
+}
 ```
 
 The token has two consumers:
@@ -137,12 +140,8 @@ Rotation: Swarm secrets are immutable — remove the service reference, `docker 
 wg-easy's NAT/forwarding needs iptables kernel modules not guaranteed to be loaded on a fresh host. `--network` also writes a modules-load config and reloads it:
 
 ```bash
-cat <<-EOF > /etc/modules-load.d/wg-easy.conf
-    ip_tables
-    iptable_nat
-    ip6_tables
-    ip6table_nat
-EOF
+WG_EASY_MODULES=(ip_tables iptable_nat ip6_tables ip6table_nat)
+printf '%s\n' "${WG_EASY_MODULES[@]}" > /etc/modules-load.d/wg-easy.conf
 systemctl restart systemd-modules-load.service
 ```
 

@@ -17,11 +17,11 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 
 | File | Contents |
 |------|----------|
-| `.ci/authelia.sh` | `AUTHELIA_OIDC_CLIENTS` (`<CLIENT>:<secret variable>`), `AUTHELIA_USERS`, `render_authelia` (see "Authelia Templates") |
+| `.ci/authelia.sh` | `AUTHELIA_OIDC_CLIENTS` (`<CLIENT>:<secret variable>`), `AUTHELIA_USERS`, `hash_authelia`, `hash_into`, `render_clients`, `render_users` (see "Authelia Templates") |
 | `.ci/configs.sh` | `CONFIGS` (`<NAME>:<file>` → `HASH_<NAME>`), `hash_configs` (also builds `utils.tar`) |
 | `.ci/network.sh` | `setup_network` (`--network`) |
 | `.ci/remote.sh` | `run_remote` (`--host`) |
-| `.ci/secrets.sh` | `create_secrets` (`--secrets`) |
+| `.ci/secrets.sh` | `create_secrets` (`--secrets`), `check_secrets`, `ensure_secret`, `generate_wg_metrics_token`, `secret_exists`, `secret_names` |
 | `.ci/stack.sh` | `deploy_stack` (ghcr login, pull, stack deploy) |
 | `.ci/utils.sh` | `fail`, `hash_file`, `hash_template` |
 
@@ -31,13 +31,13 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 |------|--------|
 | `--host <user@server>` | Remote execution: copies `deploy.sh` and `.ci/` to `~/` on the target via `scp` and runs it there over `ssh`. Must be the first parameter and may only be followed by `--network` (e.g. `--host user@server --network <IP>`); any other combination is rejected, since `--secrets` must run on the Swarm manager it targets and the plain deployment needs the repo's config files and `.env` |
 | `--network` | Initializes Swarm (`docker swarm init --advertise-addr <IP>`; skipped with a warning when no IP is given), creates each missing overlay network (`edge`, `outsideworx`; existing ones are left alone, so it is safe to re-run after a prune removed one), and loads the iptables kernel modules wg-easy needs (`/etc/modules-load.d/wg-easy.conf`) |
-| `--secrets` | Sources `.env`; generates `wg_metrics_token` (printed once — must be entered in the wg-easy admin UI) and the RSA 4096 key, stores both as Docker secrets; renders and creates the Authelia secrets `authelia-<hash>` / `authelia-users-<hash>` if missing (see "Authelia Templates"). Re-run it after any change to an Authelia template or one of its `.env` values |
+| `--secrets` | Sources `.env`; creates each missing secret via `ensure_secret` (existing ones are skipped): `wg_metrics_token` (printed once, to stderr, when newly created — must be entered in the wg-easy admin UI), the RSA 4096 `rsa_private_key`, and the rendered Authelia secrets `authelia-<hash>` / `authelia-users-<hash>` (see "Authelia Templates"). Re-run it after any change to an Authelia template or one of its `.env` values |
 | (no flag) | Deploys/updates the stack |
 
 ### Deployment Flow (no flag)
 
 1. Sources `.env` file
-2. Computes the Authelia secret names and checks the secrets exist; aborts with `run ./deploy.sh --secrets first` otherwise (see "Authelia Templates")
+2. `check_secrets`: verifies all four Swarm secrets exist (`authelia-<hash>`, `authelia-users-<hash>`, `rsa_private_key`, `wg_metrics_token`); aborts with `run ./deploy.sh --secrets first` otherwise (see "Authelia Templates"). A `trap` removes `utils.tar` on exit
 3. Computes SHA256 hashes of config files (for Swarm config/secret naming)
 4. Builds `utils.tar` from the `utils/` scripts (see "The `utils` Config Tarball") and hashes it
 5. `docker login ghcr.io` (user `outsideworx`, password `$DISPATCH_TOKEN`), then `docker compose pull`
@@ -114,13 +114,13 @@ Config files: `grafana.ini`, `logo.png`, `loki.yaml`, `ntfy.yaml`, `prometheus.y
 
 #### Authelia Templates
 
-`authelia.yaml.tpl` and `authelia-users.yaml.tpl` are committed; the rendered `authelia.yaml` and `authelia-users.yaml` are not (gitignored, and removed by a `trap ... EXIT` after every run, so their absence after a deploy is expected). On `deploy.sh --secrets`, for each of the two secrets that does not exist yet:
+`authelia.yaml.tpl` and `authelia-users.yaml.tpl` are committed. Nothing rendered is ever written to disk: the render functions print to stdout and `ensure_secret` pipes the result straight into `docker secret create`. On `deploy.sh --secrets`, for each of the two secrets that does not exist yet:
 
-1. Hashes every OIDC client secret with pbkdf2 (`GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET`, `WG_OAUTH_OIDC_CLIENT_SECRET` → `AUTHELIA_OIDC_<CLIENT>_HASH`) and every user password with argon2 (`AUTHELIA_USER_<USER>_PASSWORD` → `AUTHELIA_USER_<USER>_HASH`), using a transient `authelia/authelia:4.37 authelia crypto hash generate` container
+1. `render_clients` hashes every OIDC client secret with pbkdf2 (`GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET`, `WG_OAUTH_OIDC_CLIENT_SECRET` → `AUTHELIA_OIDC_<CLIENT>_HASH`) and `render_users` hashes every user password with argon2 (`AUTHELIA_USER_<USER>_PASSWORD` → `AUTHELIA_USER_<USER>_HASH`). Both go through `hash_into`, which uses a transient `authelia/authelia:4.37 authelia crypto hash generate` container
 2. Fills the placeholders with `envsubst`, restricted to an explicit variable list so other `$` text in the templates is left alone
-3. Creates the secret with `docker secret create`, named with `hash_template`: SHA256 of the template plus the plaintext values. The rendered files cannot be hashed directly, because each render salts the digests anew
+3. `ensure_secret` creates the secret with `docker secret create`, named via `hash_authelia`/`hash_template`: SHA256 of the template plus the plaintext values. The rendered output cannot be hashed directly, because each render salts the digests anew
 
-Swarm secrets are immutable, so a name is only ever created once: an existing `authelia-<hash>` is skipped (same hash means same inputs), never re-rendered or updated. Updating it from a fresh render would fail with `only updates to Labels are allowed`. A plain deploy only runs `check_authelia_secrets`, which fails if a secret is missing. Old secrets are not removed automatically
+Swarm secrets are immutable, so a name is only ever created once: an existing `authelia-<hash>` is skipped (same hash means same inputs), never re-rendered or updated. Updating it from a fresh render would fail with `only updates to Labels are allowed`. A plain deploy only runs `check_secrets`, which fails if any of the four secrets (`authelia-<hash>`, `authelia-users-<hash>`, `rsa_private_key`, `wg_metrics_token`) is missing. Old secrets are not removed automatically
 
 The digests are rendered at deploy time because Authelia 4.37 has no configuration template filters (see `auth.md`). A missing or empty variable aborts `--secrets` with `Error: <VAR> is not set in .env`.
 
@@ -164,7 +164,7 @@ configs:
 
 Why a tarball and not one config per file: Swarm configs are single files, and the sidecar needs a directory tree (`cache.py`, the `commons/` package, `requirements.txt`, and any future files/drafts). A tar is one config that carries the whole tree, so adding a new script needs no new config entry. This replaced the former `./utils:/etc/utils` bind mount, which required the Docker daemon to share the repo's host filesystem — it does not in all environments, so the bind source could appear missing and the `utils` task would be rejected with `invalid mount config ... bind source path does not exist`.
 
-`utils.tar` is a generated build artifact (gitignored); it is regenerated on every `deploy.sh` run.
+`utils.tar` is a generated build artifact (gitignored); it is regenerated on every `deploy.sh` run and removed again by the `EXIT` trap.
 
 #### Adding a New Config
 
@@ -253,7 +253,7 @@ All variables required for the services stack:
 
 ```
 services/
-├── .ci/                    # Functions sourced by deploy.sh (authelia, configs, lib, network, remote, secrets, stack)
+├── .ci/                    # Functions sourced by deploy.sh (authelia, configs, network, remote, secrets, stack, utils)
 ├── .env                    # Environment variables (not committed in prod)
 ├── .github/workflows/
 │   ├── verify.yaml         # mvn verify on push

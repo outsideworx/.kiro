@@ -29,7 +29,7 @@ Steps 1 (Authelia) and 5's admin controller are only needed if the client will h
 
 ### 1. Authelia Users
 
-Prod users live in the template `authelia-users.yaml.tpl`; `deploy.sh` hashes each password from `.env` and renders `authelia-users.yaml` at deploy time (see `services-deployment.md`, "Authelia Templates"). Test users are a plain file, `authelia-test-users.yaml`.
+Prod users live in the template `authelia-users.yaml.tpl`; `deploy.sh` hashes each password from `.env` and renders the users file into the `authelia-users-<hash>` Swarm secret (`deploy.sh --secrets`) (see `services-deployment.md`, "Authelia Templates"). Test users are a plain file, `authelia-test-users.yaml`.
 
 Prod — add to `authelia-users.yaml.tpl`:
 
