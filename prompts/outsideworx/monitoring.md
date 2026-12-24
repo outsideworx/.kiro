@@ -17,7 +17,7 @@
 - Scrape interval: 1m (prod), 5s (test)
 - Retention: 365 days (`--storage.tsdb.retention.time=365d`)
 - Data volume: named volume `prometheus` (mounted at `/prometheus`)
-- Scrape targets: authelia:81, immich:8081 and immich:8082 (jobs `immich-api` / `immich-microservices`, enabled by `IMMICH_TELEMETRY_INCLUDE=all` — see the `immich` prompt), loki, mcp-grafana:81, ntfy:81, postgres-exporter, promtail, services-services:81 (path `/actuator/prometheus`), every site container (static sites and `tunde-divat`), traefik:81, wg-easy:51821 (path `/metrics/prometheus`, bearer-token auth — see the `wg-easy` prompt)
+- Scrape targets: authelia:81, immich:81 (job `immich`, the microservices worker; enabled by `IMMICH_TELEMETRY_INCLUDE=all` — see the `immich` prompt), loki, mcp-grafana:81, ntfy:81, postgres-exporter, promtail, services-services:81 (path `/actuator/prometheus`), every site container (static sites and `tunde-divat`), traefik:81, wg-easy:51821 (path `/metrics/prometheus`, bearer-token auth — see the `wg-easy` prompt)
 - In test mode, services target is `host.docker.internal:8081` (app runs on host)
 - The `tunde-divat` npm app is scraped in the same `sites` job. Its `/metrics` is an Express route returning `up 1` with `Content-Type: text/plain; version=0.0.4` — the same health-only line as the static sites' `metrics.txt`, not application metrics. The explicit content type matters: Prometheus 3.x rejects scrapes served as `text/html`, which is what Express sends for a bare string (and why the target was previously removed).
 

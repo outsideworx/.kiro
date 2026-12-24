@@ -40,9 +40,21 @@ Behaviour to know:
 - Auto-register is on (Immich default): every Authelia user can create an Immich account on first login.
 - Test: `NODE_TLS_REJECT_UNAUTHORIZED=0` and `extra_hosts` let the container reach Authelia through Traefik's self-signed certificate. Prod uses `extra_hosts: oauth.outsideworx.net:host-gateway` like wg-easy.
 
+## Prod vs Test
+
+| Aspect | Prod (`compose.yaml`) | Test (`compose-test.yaml`) |
+|---|---|---|
+| Config file | Swarm secret `immich-<hash>` rendered from `immich.json.tpl` | `immich-test.json` bind mount |
+| OIDC issuer / secret | `https://oauth.outsideworx.net` / `IMMICH_OAUTH_CLIENT_SECRET` | `https://oauth.localhost` / `immich` |
+| TLS to Authelia | Normal validation | `NODE_TLS_REJECT_UNAUTHORIZED=0` (self-signed Traefik cert) |
+| Database password | `IMMICH_DB_PASSWORD` | Immich default `postgres` |
+| Volumes | `immich-postgres`, `immich-upload` (named) | None (ephemeral) |
+| Network | `edge`, `services_<service>` hostnames | Default compose network, short names |
+| Domain | `immich.outsideworx.net` | `immich.localhost` |
+
 ## Monitoring
 
-`IMMICH_TELEMETRY_INCLUDE=all` exposes metrics inside the container on 8081 (API) and 8082 (microservices), scraped as jobs `immich-api` and `immich-microservices` (`services_immich:8081/8082` in prod, `immich:8081/8082` in test). The healthcheck is `immich-healthcheck` (curls `/api/server/ping`); Promtail picks the logs up like any container.
+`IMMICH_TELEMETRY_INCLUDE=all` turns metrics on. Every worker in the container opens its own metrics server whenever any telemetry group is enabled; there is no per-worker switch. We keep only the microservices worker (jobs, queues, database): `IMMICH_MICROSERVICES_METRICS_PORT=81` puts it on our usual metrics port and the job `immich` scrapes `immich:81` (`services_immich:81` in prod). The API worker still listens on its default 8081 inside the container but is never scraped, and `IMMICH_TELEMETRY_EXCLUDE=api` drops the HTTP request metrics so that endpoint is nearly empty. The healthcheck is `immich-healthcheck` (curls `/api/server/ping`); Promtail picks the logs up like any container.
 
 ## Portal link
 
