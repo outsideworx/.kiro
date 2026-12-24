@@ -15,6 +15,7 @@ A self-hosted platform running multiple client websites and a shared backend on 
 | Apache Sites | sites | Static single-page websites for clients (Apache httpd, shared Dockerfile) |
 | npm Apps | sites | Dynamic self-contained apps (Node/Express + Vite SPA + own SQLite DB) built from `Dockerfile.npm`, served on port 80 |
 | Authelia | services | OIDC identity provider for admin portal and Grafana |
+| Immich | services | Self-hosted photo library with its own Postgres and Valkey, signed in through Authelia |
 | Monitoring | services | Prometheus, Grafana, Loki, Promtail, ntfy, mcp-grafana (read-only MCP server for Claude) |
 | PostgreSQL | services | Persistent data store for all client data |
 | Spring Boot API | services | Java 25 backend with OAuth2 admin portal and token-based API auth |
@@ -36,6 +37,7 @@ Full platform documentation lives in the [`.kiro`](https://github.com/outsidewor
 | [Authentication](outsideworx/auth.md) | Authelia OIDC for admin portal, token-based API auth for sites |
 | [Documentation Map](outsideworx/documentation-map.md) | Which document owns which fact, and the checks to run after editing docs |
 | [GitHub Actions](outsideworx/github-actions.md) | CI/CD pipelines — verify, build, deploy workflows for both repos |
+| [Immich](outsideworx/immich.md) | Photo library — Authelia OIDC, rendered config secret, own Postgres/Valkey, telemetry |
 | [Monitoring](outsideworx/monitoring.md) | Prometheus, Grafana, Loki, Promtail, ntfy, mcp-grafana — metrics, log aggregation, MCP access for Claude |
 | [Networking](outsideworx/networking.md) | Overlay network, Swarm VIP DNS, hostname conventions, service communication graph |
 | [Python Utilities](outsideworx/python-utils.md) | Sidecar scripts — image cache sync, operational shell scripts |

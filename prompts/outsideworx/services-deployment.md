@@ -8,7 +8,7 @@ The services stack runs on Docker Swarm as a single-node cluster. It contains th
 
 - Single manager node (all constraints: `node.role == manager`)
 - Overlay networks: `outsideworx` and `edge` (both external, attachable — see `networking.md` for which services join which)
-- Docker secrets: `rsa_private_key` (RSA 4096-bit, used by Authelia for OIDC signing), `wg_metrics_token` (Prometheus bearer token for wg-easy — see the `wg-easy` prompt)
+- Docker secrets: `rsa_private_key` (RSA 4096-bit, used by Authelia for OIDC signing), `wg_metrics_token` (Prometheus bearer token for wg-easy — see the `wg-easy` prompt), `immich-<hash>` (rendered Immich config incl. its OIDC client secret — see the `immich` prompt)
 - Stack name: `services`
 
 ## deploy.sh
@@ -31,13 +31,13 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 |------|--------|
 | `--host <user@server>` | Remote execution: copies `deploy.sh` and `.ci/` to `~/` on the target via `scp` and runs it there over `ssh`. Must be the first parameter and may only be followed by `--network` (e.g. `--host user@server --network <IP>`); any other combination is rejected, since `--secrets` must run on the Swarm manager it targets and the plain deployment needs the repo's config files and `.env` |
 | `--network` | Initializes Swarm (`docker swarm init --advertise-addr <IP>`; skipped with a warning when no IP is given), creates each missing overlay network (`edge`, `outsideworx`; existing ones are left alone, so it is safe to re-run after a prune removed one), and loads the iptables kernel modules wg-easy needs (`/etc/modules-load.d/wg-easy.conf`) |
-| `--secrets` | Sources `.env`; creates each missing secret via `ensure_secret` (existing ones are skipped): `wg_metrics_token` (printed once, to stderr, when newly created — must be entered in the wg-easy admin UI), the RSA 4096 `rsa_private_key`, and the rendered Authelia secrets `authelia-<hash>` / `authelia-users-<hash>` (see "Authelia Templates"). Re-run it after any change to an Authelia template or one of its `.env` values |
+| `--secrets` | Sources `.env`; creates each missing secret via `ensure_secret` (existing ones are skipped): `wg_metrics_token` (printed once, to stderr, when newly created — must be entered in the wg-easy admin UI), the RSA 4096 `rsa_private_key`, and the rendered secrets `authelia-<hash>` / `authelia-users-<hash>` (see "Authelia Templates") and `immich-<hash>` (see the `immich` prompt). Re-run it after any change to one of those templates or its `.env` values |
 | (no flag) | Deploys/updates the stack |
 
 ### Deployment Flow (no flag)
 
 1. Sources `.env` file
-2. `check_secrets`: verifies all four Swarm secrets exist (`authelia-<hash>`, `authelia-users-<hash>`, `rsa_private_key`, `wg_metrics_token`); aborts with `run ./deploy.sh --secrets first` otherwise (see "Authelia Templates"). A `trap` removes `utils.tar` on exit
+2. `check_secrets`: verifies all five Swarm secrets exist (`authelia-<hash>`, `authelia-users-<hash>`, `immich-<hash>`, `rsa_private_key`, `wg_metrics_token`); aborts with `run ./deploy.sh --secrets first` otherwise (see "Authelia Templates"). A `trap` removes `utils.tar` on exit
 3. Computes SHA256 hashes of config files (for Swarm config/secret naming)
 4. Builds `utils.tar` from the `utils/` scripts (see "The `utils` Config Tarball") and hashes it
 5. `docker login ghcr.io` (user `outsideworx`, password `$DISPATCH_TOKEN`), then `docker compose pull`
@@ -49,7 +49,7 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 
 - Docker Swarm initialized (`--network` flag, requires IP address)
 - Both overlay networks created if missing (`--network` flag)
-- Secrets created (`--secrets` flag): `rsa_private_key`, `wg_metrics_token`, `authelia-<hash>`, `authelia-users-<hash>` (the last two must be re-created after changing a template or `.env` value)
+- Secrets created (`--secrets` flag): `rsa_private_key`, `wg_metrics_token`, `authelia-<hash>`, `authelia-users-<hash>`, `immich-<hash>` (the last three must be re-created after changing a template or `.env` value)
 - Host firewall: `51820/udp` open (wg-easy VPN tunnel)
 - `.env` file present in repo root with all required variables
 
@@ -74,6 +74,9 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 | promtail | grafana/promtail | internal only | Global deploy mode |
 | ntfy | binwiederhier/ntfy | via Traefik | See monitoring.md |
 | postgres-exporter | quay.io/prometheuscommunity/postgres-exporter | internal only | |
+| immich | ghcr.io/immich-app/immich-server | via Traefik (`immich.outsideworx.net`) | Photo library; see the `immich` prompt |
+| immich-postgres | ghcr.io/immich-app/postgres | internal only | Immich's own database (VectorChord); named volume `immich-postgres` |
+| immich-valkey | valkey/valkey | internal only | Immich job queue |
 | utils | python (slim) | internal only | See python-utils.md |
 | wg-easy | ghcr.io/wg-easy/wg-easy | via Traefik (admin UI) + host-mode UDP 51820 (VPN) | See the `wg-easy` prompt |
 
@@ -91,13 +94,16 @@ secrets:
   authelia_users:
     external: true
     name: authelia-users-${HASH_AUTHELIA_USERS}
+  immich:
+    external: true
+    name: immich-${HASH_IMMICH}
   rsa_private_key:
     external: true
   wg_metrics_token:
     external: true
 ```
 
-`authelia` and `authelia_users` are external secrets created by `deploy.sh --secrets` from the files it renders (mounted at `/config/configuration.yml` and `/config/users.yaml`); they are secrets rather than configs because they carry password digests. `rsa_private_key` is used only by `authelia`. `wg_metrics_token` is used only by `prometheus` (bearer auth for scraping wg-easy — see the `wg-easy` prompt).
+`authelia` and `authelia_users` are external secrets created by `deploy.sh --secrets` from the files it renders (mounted at `/config/configuration.yml` and `/config/users.yaml`); they are secrets rather than configs because they carry password digests. `rsa_private_key` is used only by `authelia`. `wg_metrics_token` is used only by `prometheus` (bearer auth for scraping wg-easy — see the `wg-easy` prompt). `immich` is rendered from `immich.json.tpl` (`.ci/immich.sh`: `hash_immich`, `render_immich`) and mounted at `/etc/immich/config.json`; see the `immich` prompt.
 
 ### Configs
 
@@ -116,11 +122,11 @@ Config files: `grafana.ini`, `logo.png`, `loki.yaml`, `ntfy.yaml`, `prometheus.y
 
 `authelia.yaml.tpl` and `authelia-users.yaml.tpl` are committed. Nothing rendered is ever written to disk: the render functions print to stdout and `ensure_secret` pipes the result straight into `docker secret create`. On `deploy.sh --secrets`, for each of the two secrets that does not exist yet:
 
-1. `render_clients` hashes every OIDC client secret with pbkdf2 (`GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET`, `WG_OAUTH_OIDC_CLIENT_SECRET` → `AUTHELIA_OIDC_<CLIENT>_HASH`) and `render_users` hashes every user password with argon2 (`AUTHELIA_USER_<USER>_PASSWORD` → `AUTHELIA_USER_<USER>_HASH`). Both go through `hash_into`, which uses a transient `authelia/authelia:4.37 authelia crypto hash generate` container
+1. `render_clients` hashes every OIDC client secret with pbkdf2 (`GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET`, `IMMICH_OAUTH_CLIENT_SECRET`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET`, `WG_OAUTH_OIDC_CLIENT_SECRET` → `AUTHELIA_OIDC_<CLIENT>_HASH`) and `render_users` hashes every user password with argon2 (`AUTHELIA_USER_<USER>_PASSWORD` → `AUTHELIA_USER_<USER>_HASH`). Both go through `hash_into`, which uses a transient `authelia/authelia:4.37 authelia crypto hash generate` container
 2. Fills the placeholders with `envsubst`, restricted to an explicit variable list so other `$` text in the templates is left alone
 3. `ensure_secret` creates the secret with `docker secret create`, named via `hash_authelia`/`hash_template`: SHA256 of the template plus the plaintext values. The rendered output cannot be hashed directly, because each render salts the digests anew
 
-Swarm secrets are immutable, so a name is only ever created once: an existing `authelia-<hash>` is skipped (same hash means same inputs), never re-rendered or updated. Updating it from a fresh render would fail with `only updates to Labels are allowed`. A plain deploy only runs `check_secrets`, which fails if any of the four secrets (`authelia-<hash>`, `authelia-users-<hash>`, `rsa_private_key`, `wg_metrics_token`) is missing. `check_secrets` calls `hash_authelia` itself, in the main shell, so `HASH_AUTHELIA`/`HASH_AUTHELIA_USERS` are exported for `docker stack deploy`; never compute them only inside `$(...)` (e.g. `secret_names`), because a subshell's exports are lost and compose resolves the name to `authelia-`. Old secrets are not removed automatically
+Swarm secrets are immutable, so a name is only ever created once: an existing `authelia-<hash>` is skipped (same hash means same inputs), never re-rendered or updated. Updating it from a fresh render would fail with `only updates to Labels are allowed`. A plain deploy only runs `check_secrets`, which fails if any of the five secrets (`authelia-<hash>`, `authelia-users-<hash>`, `immich-<hash>`, `rsa_private_key`, `wg_metrics_token`) is missing. `check_secrets` calls `hash_authelia` itself, in the main shell, so `HASH_AUTHELIA`/`HASH_AUTHELIA_USERS` are exported for `docker stack deploy`; never compute them only inside `$(...)` (e.g. `secret_names`), because a subshell's exports are lost and compose resolves the name to `authelia-`. Old secrets are not removed automatically
 
 The digests are rendered at deploy time because Authelia 4.37 has no configuration template filters (see `auth.md`). A missing or empty variable aborts `--secrets` with `Error: <VAR> is not set in .env`.
 
@@ -182,6 +188,8 @@ Named Docker volumes for persistent data. Survive stack removal and redeployment
 volumes:
   cache:
   grafana:
+  immich-postgres:
+  immich-upload:
   letsencrypt:
   loki:
   ntfy:
@@ -228,6 +236,8 @@ All variables required for the services stack:
 | `SPRING_DATASOURCE_PASSWORD` | services, postgres, postgres-exporter | PostgreSQL password |
 | `SPRING_DATASOURCE_USERNAME` | services, postgres, postgres-exporter | PostgreSQL username (also DB name) |
 | `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET` | services, deploy.sh | OIDC client secret for Spring Security (pbkdf2-hashed into `authelia.yaml`) |
+| `IMMICH_DB_PASSWORD` | immich, immich-postgres | Password of Immich's own Postgres (`DB_PASSWORD` / `POSTGRES_PASSWORD`). Only read on first volume init; changing it later needs a manual `ALTER USER` |
+| `IMMICH_OAUTH_CLIENT_SECRET` | deploy.sh | Immich's OIDC client secret: pbkdf2-hashed into `authelia.yaml` and rendered in plaintext into the `immich-<hash>` secret (see the `immich` prompt) |
 | `WG_OAUTH_OIDC_CLIENT_SECRET` | wg-easy, deploy.sh | Authelia OIDC client secret for wg-easy (pbkdf2-hashed into `authelia.yaml`; see the `wg-easy` prompt) |
 
 ## Prod vs Test

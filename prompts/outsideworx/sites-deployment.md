@@ -83,6 +83,7 @@ RedirectMatch 403 ^(?!/(sitemap)\.xml$).*\.xml/?$
 
 ```apache
 RedirectMatch 301 ^/grafana/?$  https://services.outsideworx.net/grafana
+RedirectMatch 301 ^/immich/?$   https://services.outsideworx.net/immich
 RedirectMatch 301 ^/login/?$    https://services.outsideworx.net
 RedirectMatch 301 ^/ntfy/?$     https://services.outsideworx.net/ntfy
 RedirectMatch 301 ^/vpn/?$      https://services.outsideworx.net/vpn

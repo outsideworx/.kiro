@@ -39,6 +39,9 @@ There are no other per-service networks.
 | traefik | Yes | Yes |
 | utils | Yes | — |
 | wg-easy | — | Yes |
+| immich | — | Yes |
+| immich-postgres | — | Yes |
+| immich-valkey | — | Yes |
 | come-in-and-find-out | Yes | — |
 | duckumbrella | — | Yes |
 | gaiapeeps | Yes | — |
@@ -61,7 +64,7 @@ These are the static sites with **no** API token and **no** `services_cache` mou
 Because the networks are shared within each one, any container can reach any other container on the same network regardless of which stack it belongs to. This enables:
 - Traefik (in `services` stack) routing traffic to site containers (in `sites` stack), across whichever of the two networks each site is on
 - Site containers on `outsideworx` (in `sites` stack) proxying API requests to the services app (in `services` stack)
-- Prometheus (in `services` stack) scraping metrics from the site containers (in `sites` stack, on whichever network they're on) and from `wg-easy` on `edge`
+- Prometheus (in `services` stack) scraping metrics from the site containers (in `sites` stack, on whichever network they're on) and from `wg-easy` and `immich` on `edge`
 
 ## Swarm VIP DNS (Prod)
 
@@ -273,4 +276,4 @@ graph TB
 2. **Never use `services_` prefix in test configs** — always short container names
 3. **Only add network aliases when Java/Spring Boot is involved** — outbound (`authelia`, `postgres`) or inbound (`services` itself)
 4. **Aliases are task-scoped** — they only resolve on the node where the container's task runs, not across the Swarm. This means `authelia`, `postgres`, and `services` must all run on the same node — the Spring Boot app uses aliases to reach them, and those aliases won't resolve if the targets are scheduled on a different machine.
-5. **Two flat overlay networks, no per-service networks** — `outsideworx` for backend-connected services, `edge` for Traefik/Prometheus/wg-easy and the backend-free static sites. A service picks exactly one network unless it needs to straddle both (currently only `traefik` and `prometheus`).
+5. **Two flat overlay networks, no per-service networks** — `outsideworx` for backend-connected services, `edge` for Traefik/Prometheus/wg-easy, the self-contained `immich` trio and the backend-free static sites. A service picks exactly one network unless it needs to straddle both (currently only `traefik` and `prometheus`).
