@@ -4,7 +4,7 @@
 
 `wg-easy` is a WireGuard VPN server with a web admin UI, run for personal use. It is functionally independent of the rest of the platform — it has no relationship to any site or to the Spring Boot app/PostgreSQL — but it is fully integrated into the shared `services` stack infrastructure: it authenticates through Authelia (OIDC), is routed through Traefik, and is scraped by Prometheus, exactly like every other service.
 
-- Image: `ghcr.io/wg-easy/wg-easy:15`
+- Image: `ghcr.io/wg-easy/wg-easy:15.5.0`
 - Stack: `services` (defined alongside everything else in `services/compose.yaml`)
 - Network: `edge` only (not on `outsideworx` — see `networking.md`)
 
@@ -17,14 +17,14 @@ wg-easy:
   environment:
     DISABLE_VERSION_CHECK: "true"
     INIT_ENABLED: "true"
-    OAUTH_AUTO_LAUNCH: "oidc"
-    OAUTH_OIDC_CLIENT_ID: "wg-easy"
+    OAUTH_AUTO_LAUNCH: oidc
+    OAUTH_OIDC_CLIENT_ID: wg-easy
     OAUTH_OIDC_CLIENT_SECRET: $WG_OAUTH_OIDC_CLIENT_SECRET
-    OAUTH_OIDC_SERVER: "https://oauth.outsideworx.net"
-    OAUTH_PROVIDERS: "oidc"
+    OAUTH_OIDC_SERVER: https://oauth.outsideworx.net
+    OAUTH_PROVIDERS: oidc
   extra_hosts:
     - "oauth.outsideworx.net:host-gateway"
-  image: ghcr.io/wg-easy/wg-easy:15
+  image: ghcr.io/wg-easy/wg-easy:15.5.0
   networks:
     edge:
   ports:
@@ -64,7 +64,7 @@ wg-easy:
   secret: "${AUTHELIA_OIDC_WG_EASY_HASH}"
 ```
 
-Differences from the other two clients: `wg-easy` requests **no `groups` scope** (it has no admin/viewer role mapping like Grafana does) and registers **two** redirect URIs — `/callback` (initial OIDC login) and `/link` (linking an OIDC identity to an existing local wg-easy account). `OAUTH_AUTO_LAUNCH: "oidc"` skips wg-easy's own login form and goes straight to the Authelia redirect.
+Differences from the other two clients: `wg-easy` requests **no `groups` scope** (it has no admin/viewer role mapping like Grafana does) and registers **two** redirect URIs — `/callback` (initial OIDC login) and `/link` (linking an OIDC identity to an existing local wg-easy account). `OAUTH_AUTO_LAUNCH: oidc` skips wg-easy's own login form and goes straight to the Authelia redirect.
 
 The client secret is supplied via `WG_OAUTH_OIDC_CLIENT_SECRET` in `.env`, mapped to `OAUTH_OIDC_CLIENT_ID`/`OAUTH_OIDC_CLIENT_SECRET` in compose — the same pattern used for Grafana's and Spring Boot's OIDC client secrets. `deploy.sh` pbkdf2-hashes the same value into `AUTHELIA_OIDC_WG_EASY_HASH` when `--secrets` renders `authelia.yaml` (see `services-deployment.md`, "Authelia Templates"). See `auth.md` for the full OIDC client table and the general Authelia setup.
 

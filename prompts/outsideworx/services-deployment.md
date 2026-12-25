@@ -50,7 +50,7 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 - Docker Swarm initialized (`--network` flag, requires IP address)
 - Both overlay networks created if missing (`--network` flag)
 - Secrets created (`--secrets` flag): `rsa_private_key`, `wg_metrics_token`, `authelia-<hash>`, `authelia-users-<hash>`, `immich-<hash>` (the last three must be re-created after changing a template or `.env` value)
-- Host firewall: `51820/udp` open (wg-easy VPN tunnel)
+- Host firewall: `2377/tcp` (Swarm manager traffic), `7946` (overlay node discovery), `4789/udp` (overlay traffic) and `51820/udp` (public wg-easy VPN tunnel) open
 - `.env` file present in repo root with all required variables
 
 ### Post-Deploy (first time only)
@@ -64,7 +64,7 @@ The deployment script handles both initial setup and updates. `deploy.sh` itself
 | Service | Image | Exposed | Notes |
 |---------|-------|---------|-------|
 | traefik | traefik | 80, 443 (host mode) | See traefik.md |
-| authelia | authelia/authelia:4.37 | via Traefik | See auth.md |
+| authelia | authelia/authelia:4.37.5 | via Traefik | See auth.md |
 | services | ghcr.io/outsideworx/services:latest | via Traefik | Spring Boot app |
 | postgres | postgres | internal only | Named volume `postgres` |
 | grafana | grafana/grafana | via Traefik | See monitoring.md |
@@ -122,7 +122,7 @@ Config files: `grafana.ini`, `logo.png`, `loki.yaml`, `ntfy.yaml`, `prometheus.y
 
 `authelia.yaml.tpl` and `authelia-users.yaml.tpl` are committed. Nothing rendered is ever written to disk: the render functions print to stdout and `ensure_secret` pipes the result straight into `docker secret create`. On `deploy.sh --secrets`, for each of the two secrets that does not exist yet:
 
-1. `render_clients` hashes every OIDC client secret with pbkdf2 (`GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET`, `IMMICH_OAUTH_CLIENT_SECRET`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET`, `WG_OAUTH_OIDC_CLIENT_SECRET` → `AUTHELIA_OIDC_<CLIENT>_HASH`) and `render_users` hashes every user password with argon2 (`AUTHELIA_USER_<USER>_PASSWORD` → `AUTHELIA_USER_<USER>_HASH`). Both go through `hash_into`, which uses a transient `authelia/authelia:4.37 authelia crypto hash generate` container
+1. `render_clients` hashes every OIDC client secret with pbkdf2 (`GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET`, `IMMICH_OAUTH_CLIENT_SECRET`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AUTHELIA_CLIENT_SECRET`, `WG_OAUTH_OIDC_CLIENT_SECRET` → `AUTHELIA_OIDC_<CLIENT>_HASH`) and `render_users` hashes every user password with argon2 (`AUTHELIA_USER_<USER>_PASSWORD` → `AUTHELIA_USER_<USER>_HASH`). Both go through `hash_into`, which uses a transient `authelia/authelia:4.37.5 authelia crypto hash generate` container
 2. Fills the placeholders with `envsubst`, restricted to an explicit variable list so other `$` text in the templates is left alone
 3. `ensure_secret` creates the secret with `docker secret create`, named via `hash_authelia`/`hash_template`: SHA256 of the template plus the plaintext values. The rendered output cannot be hashed directly, because each render salts the digests anew
 

@@ -6,9 +6,9 @@ Self-hosted photo library, independent of the sites and of the Spring Boot app. 
 
 | Service | Image | Role |
 |---|---|---|
-| `immich` | `ghcr.io/immich-app/immich-server:v4` | API + web UI on port 2283, routed by Traefik at `immich.outsideworx.net` |
+| `immich` | `ghcr.io/immich-app/immich-server:v4.0.1` | API + web UI on port 2283, routed by Traefik at `immich.outsideworx.net` |
 | `immich-postgres` | `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade` | Immich's own database (needs VectorChord). The `-upgrade` image is only needed for the 14 to 19 migration; afterwards switch to `postgres:19-vectorchord1.5.0` |
-| `immich-valkey` | `valkey/valkey:9` | Job queue |
+| `immich-valkey` | `valkey/valkey:9.2.2` | Job queue |
 
 Machine learning is disabled (`IMMICH_MACHINE_LEARNING_ENABLED`, deprecated in v4 in favour of `IMMICH_CONFIG_MACHINE_LEARNING_ENABLED`, still honoured), so there is no `immich-machine-learning` container.
 

@@ -25,7 +25,7 @@ flowchart LR
 
 ## Authelia (OIDC Provider)
 
-- Image: `authelia/authelia:4.37`
+- Image: `authelia/authelia:4.37.5`
 - Exposed at: `oauth.outsideworx.net`
 - Config: `authelia.yaml.tpl` (prod template), `authelia-test.yaml` (test)
 - Users: `authelia-users.yaml.tpl` (prod template), `authelia-test-users.yaml` (test)
