@@ -188,6 +188,7 @@ Named Docker volumes for persistent data. Survive stack removal and redeployment
 volumes:
   cache:
   grafana:
+  immich-cache:
   immich-postgres:
   immich-upload:
   letsencrypt:

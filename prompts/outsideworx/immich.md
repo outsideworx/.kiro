@@ -6,11 +6,11 @@ Self-hosted photo library, independent of the sites and of the Spring Boot app. 
 
 | Service | Image | Role |
 |---|---|---|
-| `immich` | `ghcr.io/immich-app/immich-server:v2` | API + web UI on port 2283, routed by Traefik at `immich.outsideworx.net` |
-| `immich-postgres` | `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0` | Immich's own database (needs pgvector + VectorChord) |
-| `immich-valkey` | `valkey/valkey:8-bookworm` | Job queue |
+| `immich` | `ghcr.io/immich-app/immich-server:v4` | API + web UI on port 2283, routed by Traefik at `immich.outsideworx.net` |
+| `immich-postgres` | `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade` | Immich's own database (needs VectorChord). The `-upgrade` image is only needed for the 14 to 19 migration; afterwards switch to `postgres:19-vectorchord1.5.0` |
+| `immich-valkey` | `valkey/valkey:9` | Job queue |
 
-Machine learning is disabled (`IMMICH_MACHINE_LEARNING_ENABLED`), so there is no `immich-machine-learning` container.
+Machine learning is disabled (`IMMICH_MACHINE_LEARNING_ENABLED`, deprecated in v4 in favour of `IMMICH_CONFIG_MACHINE_LEARNING_ENABLED`, still honoured), so there is no `immich-machine-learning` container.
 
 The shared `postgres` is deliberately not used: it is `postgres:16.2` without the extensions, and it holds client data.
 
@@ -25,9 +25,9 @@ Settings come from a config file, `IMMICH_CONFIG_FILE=/etc/immich/config.json`, 
 - Test: `immich-test.json`, bind-mounted, plaintext client secret `immich`.
 - Prod: `immich.json.tpl`. `deploy.sh --secrets` fills `${IMMICH_OAUTH_CLIENT_SECRET}` with `envsubst` and stores the result as the Swarm secret `immich-<hash>` (hash of template + secret), mounted at `/etc/immich/config.json`. Same create-once rules as the Authelia secrets (see `services-deployment.md`).
 
-Choices in the file: scheduled database dumps, trash and the GitHub version check are off; password login is off; OAuth auto-launches; new OAuth users get a 5 GiB default quota (`defaultStorageQuota`, GiB, OAuth-registered users only).
+Choices in the file: scheduled database dumps, the three integrity checks (missing files, untracked files, checksums), the map and reverse geocoding, trash and the GitHub version check are off; password login is off; OAuth auto-launches; new OAuth users get a 5 GiB default quota (`defaultStorageQuota`, GiB, OAuth-registered users only).
 
-Defaults relied on (verified in `config.repository.ts`, v2.7.5): `DB_USERNAME=postgres`, `DB_DATABASE_NAME=immich`, port 2283. Test also uses the default password `postgres`; prod sets `IMMICH_DB_PASSWORD`.
+Defaults relied on (verified in `config.repository.ts`, v2.7.5 and v4.0.1): `DB_USERNAME=postgres`, `DB_DATABASE_NAME=immich`, port 2283. Test also uses the default password `postgres`; prod sets `IMMICH_DB_PASSWORD`.
 
 ## OIDC (Authelia)
 
@@ -48,9 +48,20 @@ Behaviour to know:
 | OIDC issuer / secret | `https://oauth.outsideworx.net` / `IMMICH_OAUTH_CLIENT_SECRET` | `https://oauth.localhost` / `immich` |
 | TLS to Authelia | Normal validation | `NODE_TLS_REJECT_UNAUTHORIZED=0` (self-signed Traefik cert) |
 | Database password | `IMMICH_DB_PASSWORD` | Immich default `postgres` |
-| Volumes | `immich-postgres`, `immich-upload` (named) | None (ephemeral) |
+| Volumes | `immich-cache`, `immich-postgres`, `immich-upload` (named) | None (ephemeral) |
 | Network | `edge`, `services_<service>` hostnames | Default compose network, short names |
 | Domain | `immich.outsideworx.net` | `immich.localhost` |
+
+## Version 4
+
+The server tracks the `v4` tag (upgraded from `v2`; the mobile app dropped support for v2 servers, and a v4 app needs a v3 or v4 server). Things that changed for us:
+
+- **Postgres 19:** the image is `postgres:19-vectorchord1.5.0-upgrade`, which migrates the old 14 data in place on first start and keeps it in `14.bak` inside the volume (rollback path; delete once all is well). After the migration, switch to `postgres:19-vectorchord1.5.0` (without `-upgrade`) and deploy again. `immich-test` starts empty, so the upgrade image does nothing there.
+- **Cache volume:** `immich-cache` is mounted at `/cache` (prod), as recommended for v4. Holds re-downloadable data only.
+- **Layered config:** the config file overrides only the keys it lists; everything else can be changed in the admin UI and is stored in the database. Any setting can also be set with an `IMMICH_CONFIG_<PATH>` variable.
+- **Helmet:** `IMMICH_HELMET_FILE` now defaults to `true` (CSP, HSTS, frame policies). Set it to `false` if the web UI breaks.
+- **Metrics names** use dots instead of underscores since v3, so Grafana queries on Immich metrics need the dotted names.
+- **Our config choices:** the config file also turns off the three integrity checks, the map and reverse geocoding (this also skips the startup geodata import). Passkeys (`passkey.enabled`, default on) are an alternative login path; set it to `false` in the file to keep Authelia the only one.
 
 ## Monitoring
 
