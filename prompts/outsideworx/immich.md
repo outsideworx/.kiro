@@ -54,7 +54,7 @@ Behaviour to know:
 
 ## Version 4
 
-The server tracks the `v4` tag (upgraded from `v2`; the mobile app dropped support for v2 servers, and a v4 app needs a v3 or v4 server). Things that changed for us:
+The server is pinned to `v4.0.1` (upgraded from `v2`; the mobile app dropped support for v2 servers, and a v4 app needs a v3 or v4 server). Things that changed for us:
 
 - **Postgres 19:** the image is `postgres:19-vectorchord1.5.0-upgrade`, which migrates the old 14 data in place on first start and keeps it in `14.bak` inside the volume (rollback path; delete once all is well). After the migration, switch to `postgres:19-vectorchord1.5.0` (without `-upgrade`) and deploy again. `immich-test` starts empty, so the upgrade image does nothing there.
 - **Cache volume:** `immich-cache` is mounted at `/cache` (prod), as recommended for v4. Holds re-downloadable data only.
